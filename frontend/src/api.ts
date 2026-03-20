@@ -1,0 +1,122 @@
+import {
+  defaultArtifactSeed,
+  defaultDocumentSeed,
+  defaultKnowledgeSeed,
+  defaultProjectSeed,
+  defaultSessionSeed,
+  type ConfigResponse,
+  type HealthResponse,
+  type Project,
+  type WorkspaceResponse,
+} from './types'
+
+async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init)
+  if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`)
+  }
+  return (await response.json()) as T
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
+  return getJson<HealthResponse>('/health')
+}
+
+export async function fetchConfig(): Promise<ConfigResponse> {
+  return getJson<ConfigResponse>('/api/config')
+}
+
+export async function fetchProjects(): Promise<Project[]> {
+  const payload = await getJson<{ projects: Project[] }>('/api/projects')
+  return payload.projects
+}
+
+export async function saveProject(project: {
+  name: string
+  description: string
+  default_agent: string
+  platform_context: string
+}): Promise<Project> {
+  const payload = await getJson<{ project: Project }>('/api/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(project),
+  })
+  return payload.project
+}
+
+export async function fetchWorkspace(projectId: number): Promise<WorkspaceResponse> {
+  return getJson<WorkspaceResponse>(`/api/projects/${projectId}/workspace`)
+}
+
+async function seedDefaultWorkspace(projectId: number) {
+  await Promise.all(
+    defaultSessionSeed.map((session) =>
+      fetch('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project_id: projectId, ...session }),
+      }),
+    ),
+  )
+  await Promise.all(
+    defaultKnowledgeSeed.map((entry) =>
+      fetch('/api/knowledge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project_id: projectId, ...entry }),
+      }),
+    ),
+  )
+  await Promise.all(
+    defaultArtifactSeed.map((artifact) =>
+      fetch('/api/artifacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project_id: projectId, ...artifact }),
+      }),
+    ),
+  )
+  await Promise.all(
+    defaultDocumentSeed.map((document) =>
+      fetch(`/api/projects/${projectId}/documents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(document),
+      }),
+    ),
+  )
+}
+
+export async function ensureWorkspace(): Promise<{ projects: Project[]; workspace: WorkspaceResponse | null }> {
+  let projects = await fetchProjects()
+
+  if (projects.length === 0) {
+    const createdProject = await saveProject(defaultProjectSeed)
+    await seedDefaultWorkspace(createdProject.id)
+    projects = [createdProject]
+  }
+
+  if (projects[0]) {
+    const workspace = await fetchWorkspace(projects[0].id)
+    return { projects, workspace }
+  }
+
+  return { projects: [], workspace: null }
+}
+
+export async function testOpenAiKey(apiKey: string): Promise<{ detail?: string }> {
+  return getJson<{ detail?: string }>('/api/test-key', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ api_key: apiKey }),
+  })
+}
+
+export async function testTwilioConnection(accountSid: string, authToken: string): Promise<{ detail?: string; message?: string }> {
+  return getJson<{ detail?: string; message?: string }>('/api/test-twilio', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ account_sid: accountSid, auth_token: authToken }),
+  })
+}

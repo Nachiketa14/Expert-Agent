@@ -1,0 +1,225 @@
+import {
+  InlineLoading,
+  StructuredListBody,
+  StructuredListCell,
+  StructuredListRow,
+  StructuredListWrapper,
+  Tag,
+  Tile,
+} from '@carbon/react'
+import { ChatLaunch, Document, Folder, NotebookReference, UserAvatar } from '@carbon/icons-react'
+
+import { sentenceCase, type KnowledgeEntry, type NavKey, type WorkspaceResponse } from '../types'
+
+type WorkspacePanelProps = {
+  activeNav: NavKey
+  workspace: WorkspaceResponse | null
+  loadingWorkspace: boolean
+  metrics: Array<{ label: string; value: string }>
+}
+
+function groupKnowledge(entries: KnowledgeEntry[]) {
+  const grouped = new Map<string, KnowledgeEntry[]>()
+  for (const entry of entries) {
+    const items = grouped.get(entry.entry_type) ?? []
+    items.push(entry)
+    grouped.set(entry.entry_type, items)
+  }
+  return Array.from(grouped.entries())
+}
+
+export function WorkspacePanel({ activeNav, workspace, loadingWorkspace, metrics }: WorkspacePanelProps) {
+  if (loadingWorkspace) {
+    return (
+      <Tile className="workspace-panel">
+        <InlineLoading description="Loading workspace" status="active" />
+      </Tile>
+    )
+  }
+
+  if (!workspace) {
+    return (
+      <Tile className="workspace-panel">
+        <p className="panel-note">The workspace could not be loaded.</p>
+      </Tile>
+    )
+  }
+
+  const knowledgeGroups = groupKnowledge(workspace.knowledge)
+
+  switch (activeNav) {
+    case 'overview':
+      return (
+        <Tile className="workspace-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Project overview</p>
+              <h2>{workspace.project.name}</h2>
+            </div>
+            <Tag type="cool-gray">{workspace.project.default_agent}</Tag>
+          </div>
+          <div className="overview-grid">
+            {metrics.map((metric) => (
+              <div key={metric.label} className="metric-block">
+                <span className="metric-label">{metric.label}</span>
+                <strong>{metric.value}</strong>
+              </div>
+            ))}
+          </div>
+          <div className="text-block">
+            <p className="eyebrow">Discovery focus</p>
+            <p>{workspace.project.description}</p>
+          </div>
+          <div className="text-block">
+            <p className="eyebrow">Platform context</p>
+            <p>{workspace.project.platform_context}</p>
+          </div>
+          <div className="text-block">
+            <p className="eyebrow">Navigation model</p>
+            <p>Move between SMEs, sessions, knowledge, outputs, and source materials without forcing a rigid workflow path.</p>
+          </div>
+        </Tile>
+      )
+    case 'smes':
+      return (
+        <Tile className="workspace-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">SMEs</p>
+              <h2>Contributor roster</h2>
+            </div>
+            <UserAvatar size={20} />
+          </div>
+          <StructuredListWrapper aria-label="SME roster">
+            <StructuredListBody>
+              {workspace.smes.length === 0 ? (
+                <StructuredListRow>
+                  <StructuredListCell>No SME profiles have been assigned to this project yet.</StructuredListCell>
+                </StructuredListRow>
+              ) : (
+                workspace.smes.map((profile) => (
+                  <StructuredListRow key={profile.id}>
+                    <StructuredListCell>
+                      <div className="roster-entry">
+                        <strong>{profile.name}</strong>
+                        <span>
+                          {profile.title || sentenceCase(profile.role_mode)}
+                          {profile.vertical ? ` · ${profile.vertical}` : ''}
+                        </span>
+                        <span>{profile.expertise || profile.whatsapp_phone}</span>
+                      </div>
+                    </StructuredListCell>
+                  </StructuredListRow>
+                ))
+              )}
+            </StructuredListBody>
+          </StructuredListWrapper>
+          <p className="panel-note">SME context shapes questioning, helps route topics, and keeps sessions grounded in the right business lens.</p>
+        </Tile>
+      )
+    case 'sessions':
+      return (
+        <Tile className="workspace-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Sessions</p>
+              <h2>Persistent session visibility</h2>
+            </div>
+            <ChatLaunch size={20} />
+          </div>
+          <div className="session-grid">
+            {workspace.sessions.map((session) => (
+              <div key={session.id} className="session-card">
+                <div className="session-card__header">
+                  <strong>{session.title}</strong>
+                  <Tag type={session.status === 'submitted' ? 'green' : session.status === 'paused' ? 'warm-gray' : 'blue'}>
+                    {sentenceCase(session.status)}
+                  </Tag>
+                </div>
+                <span>{sentenceCase(session.interaction_mode)} mode</span>
+                <p>{session.summary || 'No summary yet.'}</p>
+                <p className="panel-note">
+                  {session.sme_name ? `${session.sme_name} · ` : ''}
+                  {session.sme_role ? sentenceCase(session.sme_role) : 'Awaiting SME assignment'}
+                </p>
+              </div>
+            ))}
+          </div>
+        </Tile>
+      )
+    case 'knowledge':
+      return (
+        <Tile className="workspace-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Knowledge model</p>
+              <h2>Structured and conversational understanding</h2>
+            </div>
+            <NotebookReference size={20} />
+          </div>
+          <div className="knowledge-groups">
+            {knowledgeGroups.map(([entryType, entries]) => (
+              <div key={entryType} className="knowledge-group">
+                <p className="eyebrow">{sentenceCase(entryType)}</p>
+                <ul className="knowledge-list">
+                  {entries.map((entry) => (
+                    <li key={entry.id}>
+                      <strong>{entry.title}</strong>
+                      {entry.content ? ` — ${entry.content}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <p className="panel-note">This view should keep evolving as new sessions, transcripts, and uploaded materials add evidence to the project model.</p>
+        </Tile>
+      )
+    case 'outputs':
+      return (
+        <Tile className="workspace-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Outputs</p>
+              <h2>PM-controlled artifact generation</h2>
+            </div>
+            <Document size={20} />
+          </div>
+          <div className="session-grid">
+            {workspace.artifacts.map((artifact) => (
+              <div key={artifact.id} className="session-card">
+                <div className="session-card__header">
+                  <strong>{artifact.title}</strong>
+                  <Tag type="teal">{sentenceCase(artifact.artifact_type)}</Tag>
+                </div>
+                <p>{artifact.content || 'This artifact is ready to be refreshed from the latest knowledge model.'}</p>
+              </div>
+            ))}
+          </div>
+        </Tile>
+      )
+    case 'sources':
+      return (
+        <Tile className="workspace-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Source materials</p>
+              <h2>Shared evidence base</h2>
+            </div>
+            <Folder size={20} />
+          </div>
+          <div className="session-grid">
+            {workspace.documents.map((document) => (
+              <div key={document.id} className="session-card">
+                <div className="session-card__header">
+                  <strong>{document.title}</strong>
+                  <Tag type="purple">{sentenceCase(document.source_type)}</Tag>
+                </div>
+                <p>{document.content}</p>
+              </div>
+            ))}
+          </div>
+        </Tile>
+      )
+  }
+}

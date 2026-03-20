@@ -1,0 +1,160 @@
+export type HealthResponse = { status: string }
+export type StatusState = 'red' | 'amber' | 'green'
+export type NavKey = 'overview' | 'smes' | 'sessions' | 'knowledge' | 'outputs' | 'sources'
+
+export type ConfigResponse = {
+  manifest: {
+    roles: string[]
+    source_types: string[]
+    templates: string[]
+  }
+}
+
+export type Project = {
+  id: number
+  name: string
+  description: string
+  default_agent: string
+  platform_context: string
+}
+
+export type SMEProfile = {
+  id: number
+  name: string
+  title: string
+  team: string
+  role_mode: string
+  vertical: string
+  expertise: string
+  whatsapp_phone: string
+}
+
+export type DiscoverySession = {
+  id: number
+  project_id: number
+  sme_profile_id: number | null
+  title: string
+  interaction_mode: string
+  channel_type?: string
+  status: string
+  summary: string
+  sme_name?: string
+  sme_role?: string
+  sme_vertical?: string
+}
+
+export type KnowledgeEntry = {
+  id: number
+  project_id: number
+  source_session_id: number | null
+  entry_type: string
+  title: string
+  content: string
+}
+
+export type Artifact = {
+  id: number
+  project_id: number
+  artifact_type: string
+  title: string
+  content: string
+}
+
+export type SourceDocument = {
+  id: number
+  project_id: number
+  title: string
+  source_type: string
+  content: string
+}
+
+export type WorkspaceResponse = {
+  project: Project
+  smes: SMEProfile[]
+  sessions: DiscoverySession[]
+  knowledge: KnowledgeEntry[]
+  artifacts: Artifact[]
+  documents: SourceDocument[]
+}
+
+export const roleOptions = [
+  { value: 'product', label: 'Product' },
+  { value: 'game_designer', label: 'Game Designer' },
+  { value: 'table_games', label: 'Table Games' },
+  { value: 'cage_operations', label: 'Cage Operations' },
+  { value: 'finance', label: 'Finance / Accounting' },
+  { value: 'compliance', label: 'Compliance / Risk' },
+  { value: 'marketing', label: 'Marketing / Player Experience' },
+  { value: 'analytics', label: 'Analytics' },
+  { value: 'architecture', label: 'Engineering / Architecture' },
+  { value: 'qe', label: 'QE / Support' },
+] as const
+
+export const navItems: Array<{ key: NavKey; label: string }> = [
+  { key: 'overview', label: 'Project Overview' },
+  { key: 'smes', label: 'SMEs' },
+  { key: 'sessions', label: 'Sessions' },
+  { key: 'knowledge', label: 'Knowledge Model' },
+  { key: 'outputs', label: 'Outputs' },
+  { key: 'sources', label: 'Source Materials' },
+]
+
+export const defaultProjectSeed = {
+  name: 'Progressive Application Refresh',
+  description:
+    'Discovery workspace for the next iteration of the progressive application, with PM-led setup and SME-driven sessions.',
+  default_agent: 'Expert Agent',
+  platform_context:
+    'Perfect Pay platform context. Keep the conversation business-led, use casino-native language, and connect discovery back to workflows, controls, dependencies, and operator impact.',
+}
+
+export const defaultSessionSeed = [
+  {
+    title: 'Game Studio async discovery',
+    interaction_mode: 'async',
+    status: 'in_progress',
+    summary: 'Primary SME async session for progressive concept evolution and configurable game behavior.',
+  },
+  {
+    title: 'PM + SME facilitated review',
+    interaction_mode: 'facilitated',
+    status: 'paused',
+    summary: 'Live working session to review scope, operating impacts, and whether outputs should be refreshed.',
+  },
+  {
+    title: 'Transcript ingestion baseline',
+    interaction_mode: 'transcript',
+    status: 'submitted',
+    summary: 'Imported notes and transcript snippets captured as reusable source material.',
+  },
+]
+
+export const defaultKnowledgeSeed = [
+  { entry_type: 'workflow', title: 'Current operator workflow', content: 'Track current floor flow, approvals, and exception handling.' },
+  { entry_type: 'business_rule', title: 'Configuration control', content: 'Capture which rules can be operator-configured versus fixed.' },
+  { entry_type: 'constraint', title: 'Live environment guardrails', content: 'Keep questioning at the business and operational level unless technical detail is required.' },
+  { entry_type: 'dependency', title: 'Perfect Pay dependencies', content: 'Tie discovery back to shared platform services and surrounding operational teams.' },
+  { entry_type: 'assumption', title: 'PM-controlled outputs', content: 'Artifacts update only when the PM explicitly triggers generation.' },
+  { entry_type: 'glossary', title: 'Casino-native glossary', content: 'Capture evolving terms from SMEs as a reusable reference across outputs.' },
+]
+
+export const defaultArtifactSeed = [
+  { artifact_type: 'brief', title: 'Product brief draft', content: 'Executive-level summary tied to the current knowledge model.' },
+  { artifact_type: 'prd', title: 'PRD draft', content: 'Structured requirements that can evolve as discovery continues.' },
+  { artifact_type: 'epics', title: 'Epics and stories', content: 'PM-triggered decomposition view for engineering and QE handoff.' },
+]
+
+export const defaultDocumentSeed = [
+  { title: 'Progressive design notes', source_type: 'notes', content: 'Initial game design thinking and operating concerns from early discussions.' },
+  { title: 'Operator SOP excerpts', source_type: 'sop', content: 'Floor procedures, approvals, and exception handling context.' },
+]
+
+export function sentenceCase(value: string) {
+  return value.replace(/_/g, ' ').replace(/\b\w/g, (match) => match.toUpperCase())
+}
+
+export function statusTagType(status: StatusState) {
+  if (status === 'green') return 'green'
+  if (status === 'amber') return 'warm-gray'
+  return 'red'
+}

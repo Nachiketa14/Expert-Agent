@@ -49,3 +49,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - backend separation of concerns phase 3
 - Commit: `2901298`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 13:25
+
+- Title: CPR checkpoint - frontend component split and api layer phase 4
+- Commit: `9a09554`
+- Notes: Automatic CPR checkpoint.
