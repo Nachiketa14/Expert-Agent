@@ -9,13 +9,17 @@ import {
 } from '@carbon/react'
 import { ChatLaunch, Document, Folder, NotebookReference, UserAvatar } from '@carbon/icons-react'
 
-import { projectTypeLabel, sentenceCase, type KnowledgeEntry, type NavKey, type WorkspaceResponse } from '../types'
+import { projectTypeLabel, sentenceCase, type DiscoverySessionDetail, type KnowledgeEntry, type NavKey, type WorkspaceResponse } from '../types'
 
 type WorkspacePanelProps = {
   activeNav: NavKey
   workspace: WorkspaceResponse | null
   loadingWorkspace: boolean
   metrics: Array<{ label: string; value: string }>
+  selectedSessionId: number | null
+  selectedSessionDetail: DiscoverySessionDetail | null
+  loadingSessionDetail: boolean
+  onSelectSession: (sessionId: number) => void
 }
 
 function groupKnowledge(entries: KnowledgeEntry[]) {
@@ -35,7 +39,16 @@ function reviewTagType(status?: string) {
   return 'cool-gray'
 }
 
-export function WorkspacePanel({ activeNav, workspace, loadingWorkspace, metrics }: WorkspacePanelProps) {
+export function WorkspacePanel({
+  activeNav,
+  workspace,
+  loadingWorkspace,
+  metrics,
+  selectedSessionId,
+  selectedSessionDetail,
+  loadingSessionDetail,
+  onSelectSession,
+}: WorkspacePanelProps) {
   if (loadingWorkspace) {
     return (
       <Tile className="workspace-panel">
@@ -148,9 +161,15 @@ export function WorkspacePanel({ activeNav, workspace, loadingWorkspace, metrics
             </div>
             <ChatLaunch size={20} />
           </div>
-          <div className="session-grid">
+          <div className="session-layout">
+            <div className="session-grid">
             {workspace.sessions.map((session) => (
-              <div key={session.id} className="session-card">
+              <button
+                key={session.id}
+                type="button"
+                className={`session-card session-card--selectable ${selectedSessionId === session.id ? 'is-selected' : ''}`}
+                onClick={() => onSelectSession(session.id)}
+              >
                 <div className="session-card__header">
                   <strong>{session.title}</strong>
                   <Tag type={session.status === 'submitted' ? 'green' : session.status === 'paused' ? 'warm-gray' : 'blue'}>
@@ -163,8 +182,42 @@ export function WorkspacePanel({ activeNav, workspace, loadingWorkspace, metrics
                   {session.sme_name ? `${session.sme_name} · ` : ''}
                   {session.sme_role ? sentenceCase(session.sme_role) : 'Awaiting SME assignment'}
                 </p>
-              </div>
+              </button>
             ))}
+          </div>
+            <div className="session-detail">
+              {loadingSessionDetail ? (
+                <InlineLoading description="Loading session detail" status="active" />
+              ) : selectedSessionDetail ? (
+                <>
+                  <div className="panel-heading">
+                    <div>
+                      <p className="eyebrow">Session detail</p>
+                      <h2>{selectedSessionDetail.title}</h2>
+                    </div>
+                    <Tag type="cool-gray">{sentenceCase(selectedSessionDetail.channel_type ?? 'web')}</Tag>
+                  </div>
+                  <p className="panel-note">
+                    {sentenceCase(selectedSessionDetail.interaction_mode)} · {sentenceCase(selectedSessionDetail.status)}
+                    {selectedSessionDetail.topic ? ` · ${selectedSessionDetail.topic}` : ''}
+                  </p>
+                  <div className="session-messages">
+                    {selectedSessionDetail.messages.length === 0 ? (
+                      <p className="panel-note">No session messages captured yet.</p>
+                    ) : (
+                      selectedSessionDetail.messages.map((message, index) => (
+                        <div key={`${message.role}-${index}`} className={`session-message session-message--${message.role}`}>
+                          <strong>{message.role === 'assistant' ? 'Agent' : 'SME'}</strong>
+                          <p>{message.content}</p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="panel-note">Select a session to review its messages and channel detail.</p>
+              )}
+            </div>
           </div>
         </Tile>
       )

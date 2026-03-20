@@ -6,6 +6,7 @@ import {
   ensureWorkspace,
   fetchConfig,
   fetchHealth,
+  fetchSessionDetail,
   fetchWorkspace,
   saveProject,
   testOpenAiKey,
@@ -15,7 +16,7 @@ import { SettingsDrawer } from './components/SettingsDrawer'
 import { WorkspaceHero } from './components/WorkspaceHero'
 import { WorkspaceNav } from './components/WorkspaceNav'
 import { WorkspacePanel } from './components/WorkspacePanel'
-import { defaultProjectSeed, type NavKey, type Project, type StatusState, type WorkspaceResponse } from './types'
+import { defaultProjectSeed, type DiscoverySessionDetail, type NavKey, type Project, type StatusState, type WorkspaceResponse } from './types'
 
 const OPENAI_STORAGE_KEY = 'expert-agent-openai-api-key'
 const TWILIO_SID_STORAGE_KEY = 'expert-agent-twilio-account-sid'
@@ -27,6 +28,9 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>([])
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
   const [workspace, setWorkspace] = useState<WorkspaceResponse | null>(null)
+  const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
+  const [selectedSessionDetail, setSelectedSessionDetail] = useState<DiscoverySessionDetail | null>(null)
+  const [loadingSessionDetail, setLoadingSessionDetail] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerPinned, setDrawerPinned] = useState(false)
   const [activeNav, setActiveNav] = useState<NavKey>('overview')
@@ -83,6 +87,14 @@ export default function App() {
           setProjectDescription(workspaceData.workspace.project.description)
           setTargetIssueId(workspaceData.workspace.project.target_issue_id)
           setPlatformContext(workspaceData.workspace.project.platform_context)
+          const firstSession = workspaceData.workspace.sessions[0]
+          if (firstSession) {
+            setSelectedSessionId(firstSession.id)
+            setSelectedSessionDetail(await fetchSessionDetail(firstSession.id))
+          } else {
+            setSelectedSessionId(null)
+            setSelectedSessionDetail(null)
+          }
         }
       } catch {
         setHealth('offline')
@@ -122,8 +134,31 @@ export default function App() {
       setProjectDescription(payload.project.description)
       setTargetIssueId(payload.project.target_issue_id)
       setPlatformContext(payload.project.platform_context)
+      const firstSession = payload.sessions[0]
+      if (firstSession) {
+        setSelectedSessionId(firstSession.id)
+        setLoadingSessionDetail(true)
+        try {
+          setSelectedSessionDetail(await fetchSessionDetail(firstSession.id))
+        } finally {
+          setLoadingSessionDetail(false)
+        }
+      } else {
+        setSelectedSessionId(null)
+        setSelectedSessionDetail(null)
+      }
     } finally {
       setLoadingWorkspace(false)
+    }
+  }
+
+  async function handleSelectSession(sessionId: number) {
+    setSelectedSessionId(sessionId)
+    setLoadingSessionDetail(true)
+    try {
+      setSelectedSessionDetail(await fetchSessionDetail(sessionId))
+    } finally {
+      setLoadingSessionDetail(false)
     }
   }
 
@@ -256,6 +291,10 @@ export default function App() {
             workspace={workspace}
             loadingWorkspace={loadingWorkspace}
             metrics={metrics}
+            selectedSessionId={selectedSessionId}
+            selectedSessionDetail={selectedSessionDetail}
+            loadingSessionDetail={loadingSessionDetail}
+            onSelectSession={(sessionId) => void handleSelectSession(sessionId)}
           />
         </main>
       </Content>

@@ -172,6 +172,25 @@ def test_project_type_and_target_issue_are_persisted(tmp_path):
     assert loaded["target_issue_id"] == "JIRA-123"
 
 
+def test_get_discovery_session_detail_includes_messages(tmp_path):
+    store = SessionStore(tmp_path / "sessions.db")
+    project = store.upsert_project(name="Session Detail Project")
+    session = store.upsert_discovery_session(
+        project_id=project["id"],
+        title="Async detail session",
+        interaction_mode="async",
+    )
+    store.add_session_message(session["id"], "user", "Initial SME input")
+    store.add_session_message(session["id"], "assistant", "Follow-up question")
+
+    detail = store.get_discovery_session_detail(session["id"])
+
+    assert detail is not None
+    assert detail["title"] == "Async detail session"
+    assert len(detail["messages"]) == 2
+    assert detail["messages"][0]["content"] == "Initial SME input"
+
+
 def test_reset_session_clears_messages_and_defaults(tmp_path):
     store = SessionStore(tmp_path / "sessions.db")
     store.get_session("whatsapp:+15550000004")

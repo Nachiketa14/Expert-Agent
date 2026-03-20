@@ -5,6 +5,7 @@ import {
   defaultProjectSeed,
   defaultSessionSeed,
   type ConfigResponse,
+  type DiscoverySessionDetail,
   type HealthResponse,
   type Project,
   type WorkspaceResponse,
@@ -49,6 +50,11 @@ export async function saveProject(project: {
 
 export async function fetchWorkspace(projectId: number): Promise<WorkspaceResponse> {
   return getJson<WorkspaceResponse>(`/api/projects/${projectId}/workspace`)
+}
+
+export async function fetchSessionDetail(sessionId: number): Promise<DiscoverySessionDetail> {
+  const payload = await getJson<{ session: DiscoverySessionDetail }>(`/api/sessions/${sessionId}`)
+  return payload.session
 }
 
 async function seedDefaultWorkspace(projectId: number) {

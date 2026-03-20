@@ -82,6 +82,22 @@ def test_project_type_and_target_issue_flow_through_api(client):
     assert workspace.json()["project"]["project_type"] == "change_request_discovery"
 
 
+def test_session_detail_endpoint_returns_messages(client):
+    project_response = client.post("/api/projects", json={"name": "Session Detail API"})
+    project_id = project_response.json()["project"]["id"]
+    session_response = client.post(
+        "/api/sessions",
+        json={"project_id": project_id, "title": "Detail Session", "interaction_mode": "async"},
+    )
+    session_id = session_response.json()["session"]["id"]
+    main.session_store.add_session_message(session_id, "user", "First message")
+
+    detail = client.get(f"/api/sessions/{session_id}")
+    assert detail.status_code == 200
+    assert detail.json()["session"]["title"] == "Detail Session"
+    assert detail.json()["session"]["messages"][0]["content"] == "First message"
+
+
 def test_session_creation_auto_assigns_sme_to_project(client):
     sme_response = client.post(
         "/api/smes",

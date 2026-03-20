@@ -143,9 +143,25 @@
   gap: 1rem;
 }
 
+.session-layout {
+  display: grid;
+  grid-template-columns: minmax(18rem, 24rem) 1fr;
+  gap: 1.25rem;
+}
+
 .session-card {
   display: grid;
   gap: 0.5rem;
+}
+
+.session-card--selectable {
+  border: 1px solid transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-card--selectable.is-selected {
+  border-color: #78a9ff;
 }
 
 .session-card__header {
@@ -153,6 +169,36 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 0.75rem;
+}
+
+.session-detail {
+  padding: 1rem;
+  background: #262626;
+  border-radius: 0.75rem;
+  min-height: 20rem;
+}
+
+.session-messages {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.session-message {
+  padding: 0.9rem 1rem;
+  border-radius: 0.75rem;
+}
+
+.session-message p {
+  margin: 0.35rem 0 0;
+  white-space: pre-wrap;
+}
+
+.session-message--assistant {
+  background: #1f2937;
+}
+
+.session-message--user {
+  background: #233a36;
 }
 
 .knowledge-groups {
@@ -264,6 +310,10 @@
   }
 
   .overview-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .session-layout {
     grid-template-columns: 1fr;
   }
 }

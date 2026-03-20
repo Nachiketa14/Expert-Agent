@@ -67,3 +67,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - project type behavior phase 6
 - Commit: `30444c5`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 13:49
+
+- Title: CPR checkpoint - session drill in and channel refinement phase 7
+- Commit: `971ef37`
+- Notes: Automatic CPR checkpoint.

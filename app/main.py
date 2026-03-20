@@ -309,6 +309,14 @@ def upsert_discovery_session(request: DiscoverySessionRequest) -> dict[str, obje
     return {"session": session}
 
 
+@app.get("/api/sessions/{session_id}")
+def get_discovery_session(session_id: int) -> dict[str, object]:
+    session = session_store.get_discovery_session_detail(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return {"session": session}
+
+
 @app.post("/api/knowledge")
 def add_knowledge_entry(request: KnowledgeEntryRequest) -> dict[str, object]:
     if not session_store.get_project(request.project_id):

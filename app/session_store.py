@@ -300,6 +300,26 @@ class SessionStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def get_discovery_session_detail(self, session_id: int) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT ds.id, ds.project_id, ds.sme_profile_id, ds.title, ds.interaction_mode, ds.channel_type, ds.channel_key,
+                       ds.status, ds.summary, ds.participant_name, ds.participant_role, ds.initiative_name, ds.topic,
+                       ds.supporting_context, ds.created_at, ds.updated_at,
+                       sp.name AS sme_name, sp.role_mode AS sme_role, sp.vertical AS sme_vertical
+                FROM discovery_sessions ds
+                LEFT JOIN sme_profiles sp ON sp.id = ds.sme_profile_id
+                WHERE ds.id = ?
+                """,
+                (session_id,),
+            ).fetchone()
+        if not row:
+            return None
+        session = dict(row)
+        session["messages"] = self.get_session_messages(session_id, limit=200)
+        return session
+
     def upsert_discovery_session(
         self,
         *,

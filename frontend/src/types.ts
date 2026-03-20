@@ -45,6 +45,20 @@ export type DiscoverySession = {
   sme_vertical?: string
 }
 
+export type SessionMessage = {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export type DiscoverySessionDetail = DiscoverySession & {
+  participant_name?: string
+  participant_role?: string
+  initiative_name?: string
+  topic?: string
+  supporting_context?: string
+  messages: SessionMessage[]
+}
+
 export type KnowledgeEntry = {
   id: number
   project_id: number
