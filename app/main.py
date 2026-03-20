@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 from io import BytesIO
 from pathlib import Path
+import inspect
+from typing import Optional, Tuple
 
 from docx import Document
 import httpx
@@ -70,6 +72,13 @@ class SMEProfileRequest(BaseModel):
 class SMERecommendationRequest(BaseModel):
     topic: str
     limit: int = 5
+    project_id: Optional[int] = None
+
+
+class ProjectSMERequest(BaseModel):
+    sme_profile_id: int
+    scope: str = ""
+    notes: str = ""
 
 
 class ProjectRequest(BaseModel):
@@ -89,10 +98,17 @@ class DiscoverySessionRequest(BaseModel):
     project_id: int
     title: str
     interaction_mode: str = "async"
+    channel_type: str = "web"
+    channel_key: str = ""
     status: str = "in_progress"
     summary: str = ""
-    session_id: int | None = None
-    sme_profile_id: int | None = None
+    participant_name: str = ""
+    participant_role: str = "product"
+    initiative_name: str = ""
+    topic: str = ""
+    supporting_context: str = ""
+    session_id: Optional[int] = None
+    sme_profile_id: Optional[int] = None
 
 
 class KnowledgeEntryRequest(BaseModel):
@@ -100,7 +116,7 @@ class KnowledgeEntryRequest(BaseModel):
     entry_type: str
     title: str
     content: str = ""
-    source_session_id: int | None = None
+    source_session_id: Optional[int] = None
 
 
 class ArtifactRequest(BaseModel):
@@ -173,7 +189,7 @@ def _format_whatsapp_help() -> str:
     )
 
 
-def _parse_whatsapp_command(body: str) -> tuple[str | None, str | None]:
+def _parse_whatsapp_command(body: str) -> Tuple[Optional[str], Optional[str]]:
     if ":" not in body:
         return None, None
     command, value = body.split(":", 1)
@@ -289,7 +305,7 @@ def upsert_sme(request: SMEProfileRequest) -> dict[str, object]:
 def recommend_smes(request: SMERecommendationRequest) -> dict[str, object]:
     if not request.topic.strip():
         raise HTTPException(status_code=400, detail="A topic is required for SME recommendations.")
-    return {"profiles": session_store.recommend_smes(request.topic, limit=request.limit)}
+    return {"profiles": session_store.recommend_smes(request.topic, limit=request.limit, project_id=request.project_id)}
 
 
 @app.get("/api/projects")
@@ -311,6 +327,28 @@ def project_workspace(project_id: int) -> dict[str, object]:
     if not workspace:
         raise HTTPException(status_code=404, detail="Project not found.")
     return workspace
+
+
+@app.get("/api/projects/{project_id}/smes")
+def list_project_smes(project_id: int) -> dict[str, object]:
+    if not session_store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return {"profiles": session_store.list_project_smes(project_id)}
+
+
+@app.post("/api/projects/{project_id}/smes")
+def assign_project_sme(project_id: int, request: ProjectSMERequest) -> dict[str, object]:
+    if not session_store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if not session_store.get_sme_by_id(request.sme_profile_id):
+        raise HTTPException(status_code=404, detail="SME not found.")
+    profile = session_store.assign_sme_to_project(
+        project_id=project_id,
+        sme_profile_id=request.sme_profile_id,
+        scope=request.scope,
+        notes=request.notes,
+    )
+    return {"profile": profile}
 
 
 @app.post("/api/projects/{project_id}/documents")
@@ -468,7 +506,8 @@ async def whatsapp_webhook(request: Request) -> Response:
             if not media_url:
                 continue
             try:
-                content = await _download_twilio_media(media_url)
+                download_result = _download_twilio_media(media_url)
+                content = await download_result if inspect.isawaitable(download_result) else download_result
                 if media_content_type.startswith("audio/"):
                     extension = media_content_type.split("/")[-1]
                     transcript = _transcribe_audio_bytes(

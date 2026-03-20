@@ -37,6 +37,59 @@ def test_upsert_sme_and_recommend(client):
     assert recommendations.json()["profiles"][0]["name"] == "Morgan Ops"
 
 
+def test_project_workspace_uses_project_scoped_smes(client):
+    sme_response = client.post(
+        "/api/smes",
+        json={
+            "name": "Casey Ops",
+            "whatsapp_phone": "whatsapp:+15551110001",
+            "role_mode": "table_games",
+        },
+    )
+    sme_id = sme_response.json()["profile"]["id"]
+    project_response = client.post(
+        "/api/projects",
+        json={"name": "Scoped Project", "description": "Project scoped roster"},
+    )
+    project_id = project_response.json()["project"]["id"]
+
+    client.post(f"/api/projects/{project_id}/smes", json={"sme_profile_id": sme_id, "scope": "Table operations"})
+    workspace = client.get(f"/api/projects/{project_id}/workspace")
+
+    assert workspace.status_code == 200
+    assert len(workspace.json()["smes"]) == 1
+    assert workspace.json()["smes"][0]["name"] == "Casey Ops"
+
+
+def test_session_creation_auto_assigns_sme_to_project(client):
+    sme_response = client.post(
+        "/api/smes",
+        json={
+            "name": "Jordan Finance",
+            "whatsapp_phone": "whatsapp:+15551110002",
+            "role_mode": "finance",
+        },
+    )
+    sme_id = sme_response.json()["profile"]["id"]
+    project_response = client.post("/api/projects", json={"name": "Session Project"})
+    project_id = project_response.json()["project"]["id"]
+
+    session_response = client.post(
+        "/api/sessions",
+        json={
+            "project_id": project_id,
+            "sme_profile_id": sme_id,
+            "title": "Finance discovery",
+            "interaction_mode": "facilitated",
+        },
+    )
+    assert session_response.status_code == 200
+
+    project_smes = client.get(f"/api/projects/{project_id}/smes").json()["profiles"]
+    assert len(project_smes) == 1
+    assert project_smes[0]["name"] == "Jordan Finance"
+
+
 def test_upsert_sme_requires_name_and_phone(client):
     assert client.post("/api/smes", json={"name": "", "whatsapp_phone": "x"}).status_code == 400
     assert client.post("/api/smes", json={"name": "Test", "whatsapp_phone": ""}).status_code == 400

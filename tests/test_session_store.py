@@ -71,6 +71,51 @@ def test_recommend_smes_scores_topic_overlap(tmp_path):
     assert results[0]["match_score"] > 0
 
 
+def test_project_scoped_smes_can_participate_in_multiple_projects(tmp_path):
+    store = SessionStore(tmp_path / "sessions.db")
+    project_one = store.upsert_project(name="Cage Intake")
+    project_two = store.upsert_project(name="Progressive Refresh")
+    sme = store.upsert_sme(
+        name="Taylor Shared SME",
+        whatsapp_phone="whatsapp:+15550000010",
+        role_mode="finance",
+        expertise="controls and reconciliation",
+    )
+
+    store.assign_sme_to_project(project_id=project_one["id"], sme_profile_id=sme["id"], scope="Cage controls")
+    store.assign_sme_to_project(project_id=project_two["id"], sme_profile_id=sme["id"], scope="Progressive settlement")
+
+    project_one_smes = store.list_project_smes(project_one["id"])
+    project_two_smes = store.list_project_smes(project_two["id"])
+    memberships = store.list_projects_for_sme(sme["id"])
+
+    assert len(project_one_smes) == 1
+    assert len(project_two_smes) == 1
+    assert {project["name"] for project in memberships} == {"Cage Intake", "Progressive Refresh"}
+
+
+def test_channel_session_uses_canonical_discovery_session(tmp_path):
+    store = SessionStore(tmp_path / "sessions.db")
+    project = store.upsert_project(name="Tables Discovery")
+    profile = store.upsert_sme(
+        name="Morgan Dealer",
+        whatsapp_phone="whatsapp:+15550000011",
+        role_mode="table_games",
+        expertise="dealer workflow",
+    )
+    store.assign_sme_to_project(project_id=project["id"], sme_profile_id=profile["id"])
+
+    session = store.get_channel_session("whatsapp:+15550000011", project_id=project["id"])
+    store.add_session_message(session["id"], "user", "We need better visibility.")
+    exported = store.export_session("whatsapp:+15550000011")
+    sessions = store.list_discovery_sessions(project["id"])
+
+    assert exported["session"]["id"] == session["id"]
+    assert exported["messages"][0]["content"] == "We need better visibility."
+    assert sessions[0]["channel_type"] == "whatsapp"
+    assert sessions[0]["sme_name"] == "Morgan Dealer"
+
+
 def test_reset_session_clears_messages_and_defaults(tmp_path):
     store = SessionStore(tmp_path / "sessions.db")
     store.get_session("whatsapp:+15550000004")

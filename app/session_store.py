@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -91,12 +91,46 @@ class SessionStore:
                     sme_profile_id INTEGER,
                     title TEXT NOT NULL DEFAULT '',
                     interaction_mode TEXT NOT NULL DEFAULT 'async',
+                    channel_type TEXT NOT NULL DEFAULT 'web',
+                    channel_key TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'in_progress',
                     summary TEXT NOT NULL DEFAULT '',
+                    participant_name TEXT NOT NULL DEFAULT '',
+                    participant_role TEXT NOT NULL DEFAULT 'product',
+                    initiative_name TEXT NOT NULL DEFAULT '',
+                    topic TEXT NOT NULL DEFAULT '',
+                    supporting_context TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(project_id) REFERENCES projects(id),
                     FOREIGN KEY(sme_profile_id) REFERENCES sme_profiles(id)
+                )
+                """
+            )
+            discovery_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(discovery_sessions)").fetchall()
+            }
+            for column_name, sql in {
+                "channel_type": "ALTER TABLE discovery_sessions ADD COLUMN channel_type TEXT NOT NULL DEFAULT 'web'",
+                "channel_key": "ALTER TABLE discovery_sessions ADD COLUMN channel_key TEXT NOT NULL DEFAULT ''",
+                "participant_name": "ALTER TABLE discovery_sessions ADD COLUMN participant_name TEXT NOT NULL DEFAULT ''",
+                "participant_role": "ALTER TABLE discovery_sessions ADD COLUMN participant_role TEXT NOT NULL DEFAULT 'product'",
+                "initiative_name": "ALTER TABLE discovery_sessions ADD COLUMN initiative_name TEXT NOT NULL DEFAULT ''",
+                "topic": "ALTER TABLE discovery_sessions ADD COLUMN topic TEXT NOT NULL DEFAULT ''",
+                "supporting_context": "ALTER TABLE discovery_sessions ADD COLUMN supporting_context TEXT NOT NULL DEFAULT ''",
+            }.items():
+                if column_name not in discovery_columns:
+                    conn.execute(sql)
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS session_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id INTEGER NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(session_id) REFERENCES discovery_sessions(id)
                 )
                 """
             )
@@ -148,39 +182,27 @@ class SessionStore:
                 )
                 """
             )
-
-    def get_session(self, phone: str, project_id: int | None = None) -> dict[str, Any]:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM whatsapp_sessions WHERE phone = ?",
-                (phone,),
-            ).fetchone()
-            if row:
-                return dict(row)
-            profile = self.get_sme_by_phone(phone)
-            default = {
-                "phone": phone,
-                "participant_name": profile["name"] if profile else "",
-                "participant_role": profile["role_mode"] if profile else "product",
-                "project_id": project_id,
-                "initiative_name": "",
-                "topic": "",
-                "supporting_context": self._combined_context(
-                    profile,
-                    self.project_context(project_id) if project_id else "",
-                ),
-            }
             conn.execute(
                 """
-                INSERT INTO whatsapp_sessions
-                (phone, participant_name, participant_role, project_id, initiative_name, topic, supporting_context)
-                VALUES (:phone, :participant_name, :participant_role, :project_id, :initiative_name, :topic, :supporting_context)
-                """,
-                default,
+                CREATE TABLE IF NOT EXISTS project_smes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id INTEGER NOT NULL,
+                    sme_profile_id INTEGER NOT NULL,
+                    scope TEXT NOT NULL DEFAULT '',
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(project_id, sme_profile_id),
+                    FOREIGN KEY(project_id) REFERENCES projects(id),
+                    FOREIGN KEY(sme_profile_id) REFERENCES sme_profiles(id)
+                )
+                """
             )
-            return default
 
-    def _profile_context(self, profile: dict[str, Any] | None) -> str:
+    def get_session(self, phone: str, project_id: Optional[int] = None) -> dict[str, Any]:
+        return self.get_channel_session(phone, channel_type="whatsapp", project_id=project_id)
+
+    def _profile_context(self, profile: Optional[dict[str, Any]]) -> str:
         if not profile:
             return ""
         parts = [
@@ -194,7 +216,7 @@ class SessionStore:
         ]
         return "\n".join(part for part in parts if part.split(": ", 1)[-1].strip())
 
-    def _combined_context(self, profile: dict[str, Any] | None, project_context: str) -> str:
+    def _combined_context(self, profile: Optional[dict[str, Any]], project_context: str) -> str:
         parts = []
         profile_context = self._profile_context(profile)
         if project_context:
@@ -204,73 +226,21 @@ class SessionStore:
         return "\n\n".join(parts)
 
     def update_session(self, phone: str, **fields: Any) -> dict[str, Any]:
-        session = self.get_session(phone, fields.get("project_id"))
-        session.update({k: v for k, v in fields.items() if v is not None})
-        with self._connect() as conn:
-            conn.execute(
-                """
-                UPDATE whatsapp_sessions
-                SET participant_name = :participant_name,
-                    participant_role = :participant_role,
-                    project_id = :project_id,
-                    initiative_name = :initiative_name,
-                    topic = :topic,
-                    supporting_context = :supporting_context,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE phone = :phone
-                """,
-                session,
-            )
-        return session
+        return self.update_channel_session(phone, channel_type="whatsapp", **fields)
 
     def add_message(self, phone: str, role: str, content: str) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT INTO whatsapp_messages (phone, role, content) VALUES (?, ?, ?)",
-                (phone, role, content),
-            )
-            conn.execute(
-                "UPDATE whatsapp_sessions SET updated_at = CURRENT_TIMESTAMP WHERE phone = ?",
-                (phone,),
-            )
+        session = self.get_channel_session(phone, channel_type="whatsapp")
+        self.add_session_message(session["id"], role, content)
 
     def get_messages(self, phone: str, limit: int = 24) -> list[dict[str, str]]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT role, content
-                FROM whatsapp_messages
-                WHERE phone = ?
-                ORDER BY id DESC
-                LIMIT ?
-                """,
-                (phone, limit),
-            ).fetchall()
-        return [dict(row) for row in reversed(rows)]
+        session = self.get_channel_session(phone, channel_type="whatsapp")
+        return self.get_session_messages(session["id"], limit=limit)
 
     def reset_session(self, phone: str) -> None:
-        with self._connect() as conn:
-            conn.execute("DELETE FROM whatsapp_messages WHERE phone = ?", (phone,))
-            conn.execute(
-                """
-                UPDATE whatsapp_sessions
-                SET participant_name = '',
-                    participant_role = 'product',
-                    project_id = NULL,
-                    initiative_name = '',
-                    topic = '',
-                    supporting_context = '',
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE phone = ?
-                """,
-                (phone,),
-            )
+        self.reset_channel_session(phone, channel_type="whatsapp")
 
     def export_session(self, phone: str) -> dict[str, Any]:
-        return {
-            "session": self.get_session(phone),
-            "messages": self.get_messages(phone, limit=200),
-        }
+        return self.export_channel_session(phone, channel_type="whatsapp")
 
     def list_projects(self) -> list[dict[str, Any]]:
         with self._connect() as conn:
@@ -287,8 +257,9 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT ds.id, ds.project_id, ds.sme_profile_id, ds.title, ds.interaction_mode, ds.status, ds.summary,
-                       ds.created_at, ds.updated_at,
+                SELECT ds.id, ds.project_id, ds.sme_profile_id, ds.title, ds.interaction_mode, ds.channel_type, ds.channel_key,
+                       ds.status, ds.summary, ds.participant_name, ds.participant_role, ds.initiative_name, ds.topic,
+                       ds.supporting_context, ds.created_at, ds.updated_at,
                        sp.name AS sme_name, sp.role_mode AS sme_role, sp.vertical AS sme_vertical
                 FROM discovery_sessions ds
                 LEFT JOIN sme_profiles sp ON sp.id = ds.sme_profile_id
@@ -305,18 +276,34 @@ class SessionStore:
         project_id: int,
         title: str,
         interaction_mode: str = "async",
+        channel_type: str = "web",
+        channel_key: str = "",
         status: str = "in_progress",
         summary: str = "",
-        session_id: int | None = None,
-        sme_profile_id: int | None = None,
+        participant_name: str = "",
+        participant_role: str = "product",
+        initiative_name: str = "",
+        topic: str = "",
+        supporting_context: str = "",
+        session_id: Optional[int] = None,
+        sme_profile_id: Optional[int] = None,
     ) -> dict[str, Any]:
+        if sme_profile_id:
+            self.assign_sme_to_project(project_id=project_id, sme_profile_id=sme_profile_id)
         payload = {
             "project_id": project_id,
             "sme_profile_id": sme_profile_id,
             "title": title.strip() or "Discovery Session",
             "interaction_mode": interaction_mode.strip() or "async",
+            "channel_type": channel_type.strip() or "web",
+            "channel_key": channel_key.strip(),
             "status": status.strip() or "in_progress",
             "summary": summary.strip(),
+            "participant_name": participant_name.strip(),
+            "participant_role": participant_role.strip() or "product",
+            "initiative_name": initiative_name.strip(),
+            "topic": topic.strip(),
+            "supporting_context": supporting_context.strip(),
         }
         with self._connect() as conn:
             if session_id:
@@ -326,8 +313,15 @@ class SessionStore:
                     SET sme_profile_id = :sme_profile_id,
                         title = :title,
                         interaction_mode = :interaction_mode,
+                        channel_type = :channel_type,
+                        channel_key = :channel_key,
                         status = :status,
                         summary = :summary,
+                        participant_name = :participant_name,
+                        participant_role = :participant_role,
+                        initiative_name = :initiative_name,
+                        topic = :topic,
+                        supporting_context = :supporting_context,
                         updated_at = CURRENT_TIMESTAMP
                     WHERE id = :session_id AND project_id = :project_id
                     """,
@@ -335,7 +329,8 @@ class SessionStore:
                 )
                 row = conn.execute(
                     """
-                    SELECT id, project_id, sme_profile_id, title, interaction_mode, status, summary, created_at, updated_at
+                    SELECT id, project_id, sme_profile_id, title, interaction_mode, channel_type, channel_key, status, summary,
+                           participant_name, participant_role, initiative_name, topic, supporting_context, created_at, updated_at
                     FROM discovery_sessions
                     WHERE id = ? AND project_id = ?
                     """,
@@ -345,19 +340,175 @@ class SessionStore:
                 conn.execute(
                     """
                     INSERT INTO discovery_sessions
-                    (project_id, sme_profile_id, title, interaction_mode, status, summary)
-                    VALUES (:project_id, :sme_profile_id, :title, :interaction_mode, :status, :summary)
+                    (project_id, sme_profile_id, title, interaction_mode, channel_type, channel_key, status, summary,
+                     participant_name, participant_role, initiative_name, topic, supporting_context)
+                    VALUES (:project_id, :sme_profile_id, :title, :interaction_mode, :channel_type, :channel_key, :status, :summary,
+                            :participant_name, :participant_role, :initiative_name, :topic, :supporting_context)
                     """,
                     payload,
                 )
                 row = conn.execute(
                     """
-                    SELECT id, project_id, sme_profile_id, title, interaction_mode, status, summary, created_at, updated_at
+                    SELECT id, project_id, sme_profile_id, title, interaction_mode, channel_type, channel_key, status, summary,
+                           participant_name, participant_role, initiative_name, topic, supporting_context, created_at, updated_at
                     FROM discovery_sessions
                     WHERE id = last_insert_rowid()
                     """
                 ).fetchone()
         return dict(row) if row else payload
+
+    def _get_session_by_id(self, session_id: int) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, project_id, sme_profile_id, title, interaction_mode, channel_type, channel_key, status, summary,
+                       participant_name, participant_role, initiative_name, topic, supporting_context, created_at, updated_at
+                FROM discovery_sessions
+                WHERE id = ?
+                """,
+                (session_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_channel_session(
+        self,
+        channel_key: str,
+        *,
+        channel_type: str = "whatsapp",
+        project_id: Optional[int] = None,
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            if project_id is None:
+                row = conn.execute(
+                    """
+                    SELECT id
+                    FROM discovery_sessions
+                    WHERE channel_type = ? AND channel_key = ?
+                    ORDER BY updated_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (channel_type, channel_key),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT id
+                    FROM discovery_sessions
+                    WHERE channel_type = ? AND channel_key = ? AND project_id = ?
+                    ORDER BY updated_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (channel_type, channel_key, project_id),
+                ).fetchone()
+        if row:
+            session = self._get_session_by_id(int(row["id"]))
+            if session:
+                return session
+
+        profile = self.get_sme_by_phone(channel_key) if channel_type == "whatsapp" else None
+        if project_id is None and profile:
+            project_memberships = self.list_projects_for_sme(profile["id"])
+            if len(project_memberships) == 1:
+                project_id = project_memberships[0]["id"]
+        default_project_id = project_id or self._default_project_id()
+        if default_project_id is None:
+            project = self.upsert_project(name="General Discovery", description="Auto-created default project.")
+            default_project_id = int(project["id"])
+        if profile:
+            self.assign_sme_to_project(project_id=default_project_id, sme_profile_id=profile["id"])
+        return self.upsert_discovery_session(
+            project_id=default_project_id,
+            sme_profile_id=profile["id"] if profile else None,
+            title=f"{channel_type.title()} discovery session",
+            interaction_mode="async",
+            channel_type=channel_type,
+            channel_key=channel_key,
+            participant_name=profile["name"] if profile else "",
+            participant_role=profile["role_mode"] if profile else "product",
+            supporting_context=self._combined_context(
+                profile,
+                self.project_context(default_project_id),
+            ),
+        )
+
+    def update_channel_session(self, channel_key: str, *, channel_type: str = "whatsapp", **fields: Any) -> dict[str, Any]:
+        session = self.get_channel_session(channel_key, channel_type=channel_type, project_id=fields.get("project_id"))
+        merged = {**session, **{k: v for k, v in fields.items() if v is not None}}
+        if merged.get("sme_profile_id"):
+            self.assign_sme_to_project(project_id=int(merged["project_id"]), sme_profile_id=int(merged["sme_profile_id"]))
+        if not merged.get("supporting_context") and merged.get("project_id"):
+            profile = self.get_sme_by_id(int(merged["sme_profile_id"])) if merged.get("sme_profile_id") else None
+            merged["supporting_context"] = self._combined_context(profile, self.project_context(int(merged["project_id"])))
+        return self.upsert_discovery_session(
+            project_id=int(merged["project_id"]),
+            session_id=int(merged["id"]),
+            sme_profile_id=merged.get("sme_profile_id"),
+            title=merged.get("title", "Discovery Session"),
+            interaction_mode=merged.get("interaction_mode", "async"),
+            channel_type=merged.get("channel_type", channel_type),
+            channel_key=merged.get("channel_key", channel_key),
+            status=merged.get("status", "in_progress"),
+            summary=merged.get("summary", ""),
+            participant_name=merged.get("participant_name", ""),
+            participant_role=merged.get("participant_role", "product"),
+            initiative_name=merged.get("initiative_name", ""),
+            topic=merged.get("topic", ""),
+            supporting_context=merged.get("supporting_context", ""),
+        )
+
+    def add_session_message(self, session_id: int, role: str, content: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO session_messages (session_id, role, content) VALUES (?, ?, ?)",
+                (session_id, role, content),
+            )
+            conn.execute(
+                "UPDATE discovery_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (session_id,),
+            )
+
+    def get_session_messages(self, session_id: int, limit: int = 24) -> list[dict[str, str]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT role, content
+                FROM session_messages
+                WHERE session_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (session_id, limit),
+            ).fetchall()
+        return [dict(row) for row in reversed(rows)]
+
+    def reset_channel_session(self, channel_key: str, *, channel_type: str = "whatsapp") -> None:
+        session = self.get_channel_session(channel_key, channel_type=channel_type)
+        with self._connect() as conn:
+            conn.execute("DELETE FROM session_messages WHERE session_id = ?", (session["id"],))
+        profile = self.get_sme_by_id(int(session["sme_profile_id"])) if session.get("sme_profile_id") else None
+        self.upsert_discovery_session(
+            project_id=int(session["project_id"]),
+            session_id=int(session["id"]),
+            sme_profile_id=session.get("sme_profile_id"),
+            title=session.get("title", f"{channel_type.title()} discovery session"),
+            interaction_mode=session.get("interaction_mode", "async"),
+            channel_type=channel_type,
+            channel_key=channel_key,
+            status="in_progress",
+            summary="",
+            participant_name=profile["name"] if profile else "",
+            participant_role=profile["role_mode"] if profile else "product",
+            initiative_name="",
+            topic="",
+            supporting_context=self._combined_context(profile, self.project_context(int(session["project_id"]))),
+        )
+
+    def export_channel_session(self, channel_key: str, *, channel_type: str = "whatsapp") -> dict[str, Any]:
+        session = self.get_channel_session(channel_key, channel_type=channel_type)
+        return {
+            "session": session,
+            "messages": self.get_session_messages(int(session["id"]), limit=200),
+        }
 
     def list_knowledge_entries(self, project_id: int) -> list[dict[str, Any]]:
         with self._connect() as conn:
@@ -379,7 +530,7 @@ class SessionStore:
         entry_type: str,
         title: str,
         content: str = "",
-        source_session_id: int | None = None,
+        source_session_id: Optional[int] = None,
     ) -> dict[str, Any]:
         with self._connect() as conn:
             conn.execute(
@@ -436,11 +587,11 @@ class SessionStore:
             ).fetchone()
         return dict(row) if row else {}
 
-    def project_workspace(self, project_id: int) -> dict[str, Any] | None:
+    def project_workspace(self, project_id: int) -> Optional[dict[str, Any]]:
         project = self.get_project(project_id)
         if not project:
             return None
-        smes = self.list_smes()
+        smes = self.list_project_smes(project_id)
         sessions = self.list_discovery_sessions(project_id)
         knowledge = self.list_knowledge_entries(project_id)
         artifacts = self.list_project_artifacts(project_id)
@@ -454,7 +605,7 @@ class SessionStore:
             "documents": documents,
         }
 
-    def get_project(self, project_id: int) -> dict[str, Any] | None:
+    def get_project(self, project_id: int) -> Optional[dict[str, Any]]:
         with self._connect() as conn:
             row = conn.execute(
                 """
@@ -537,7 +688,7 @@ class SessionStore:
             ).fetchone()
         return dict(row) if row else {}
 
-    def project_context(self, project_id: int | None) -> str:
+    def project_context(self, project_id: Optional[int]) -> str:
         if not project_id:
             return ""
         project = self.get_project(project_id)
@@ -562,6 +713,10 @@ class SessionStore:
                 filtered_parts.append(part)
         return "\n\n".join(filtered_parts)
 
+    def _default_project_id(self) -> Optional[int]:
+        projects = self.list_projects()
+        return int(projects[0]["id"]) if projects else None
+
     def list_smes(self) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
@@ -574,7 +729,7 @@ class SessionStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def get_sme_by_id(self, profile_id: int) -> dict[str, Any] | None:
+    def get_sme_by_id(self, profile_id: int) -> Optional[dict[str, Any]]:
         with self._connect() as conn:
             row = conn.execute(
                 """
@@ -587,7 +742,70 @@ class SessionStore:
             ).fetchone()
         return dict(row) if row else None
 
-    def get_sme_by_phone(self, phone: str) -> dict[str, Any] | None:
+    def assign_sme_to_project(
+        self,
+        *,
+        project_id: int,
+        sme_profile_id: int,
+        scope: str = "",
+        notes: str = "",
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO project_smes (project_id, sme_profile_id, scope, notes)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(project_id, sme_profile_id) DO UPDATE SET
+                    scope = excluded.scope,
+                    notes = excluded.notes,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (project_id, sme_profile_id, scope.strip(), notes.strip()),
+            )
+            row = conn.execute(
+                """
+                SELECT ps.id, ps.project_id, ps.sme_profile_id, ps.scope, ps.notes, ps.created_at, ps.updated_at,
+                       sp.name, sp.whatsapp_phone, sp.linkedin_url, sp.title, sp.team, sp.role_mode, sp.vertical,
+                       sp.expertise
+                FROM project_smes ps
+                JOIN sme_profiles sp ON sp.id = ps.sme_profile_id
+                WHERE ps.project_id = ? AND ps.sme_profile_id = ?
+                """,
+                (project_id, sme_profile_id),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def list_project_smes(self, project_id: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT ps.id AS project_sme_id, ps.project_id, ps.scope, ps.notes, ps.created_at, ps.updated_at,
+                       sp.id, sp.name, sp.whatsapp_phone, sp.linkedin_url, sp.title, sp.team, sp.role_mode, sp.vertical,
+                       sp.expertise
+                FROM project_smes ps
+                JOIN sme_profiles sp ON sp.id = ps.sme_profile_id
+                WHERE ps.project_id = ?
+                ORDER BY sp.name ASC
+                """,
+                (project_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_projects_for_sme(self, sme_profile_id: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT p.id, p.name, p.description, p.default_agent, p.platform_context, p.created_at, p.updated_at
+                FROM project_smes ps
+                JOIN projects p ON p.id = ps.project_id
+                WHERE ps.sme_profile_id = ?
+                ORDER BY p.updated_at DESC, p.name ASC
+                """,
+                (sme_profile_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_sme_by_phone(self, phone: str) -> Optional[dict[str, Any]]:
         with self._connect() as conn:
             row = conn.execute(
                 """
@@ -600,9 +818,9 @@ class SessionStore:
             ).fetchone()
         return dict(row) if row else None
 
-    def recommend_smes(self, topic: str, limit: int = 5) -> list[dict[str, Any]]:
+    def recommend_smes(self, topic: str, limit: int = 5, project_id: Optional[int] = None) -> list[dict[str, Any]]:
         topic_tokens = self._tokens(topic)
-        profiles = self.list_smes()
+        profiles = self.list_project_smes(project_id) if project_id else self.list_smes()
         ranked: list[tuple[int, dict[str, Any]]] = []
         for profile in profiles:
             corpus = " ".join(
