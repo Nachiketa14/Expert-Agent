@@ -43,3 +43,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - project scoped SMEs and unified session model
 - Commit: `c7d72ac`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 13:15
+
+- Title: CPR checkpoint - backend separation of concerns phase 3
+- Commit: `2901298`
+- Notes: Automatic CPR checkpoint.

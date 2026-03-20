@@ -1,31 +1,25 @@
 from __future__ import annotations
 
 import os
-from io import BytesIO
 from pathlib import Path
-import inspect
-from typing import Optional, Tuple
+from typing import Optional
 
-from docx import Document
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from openai import OpenAI
 from pydantic import BaseModel, Field
-from pypdf import PdfReader
-from twilio.request_validator import RequestValidator
-from twilio.twiml.messaging_response import MessagingResponse
 
 from app.agent import ExpertAgent
 from app.cpr import run_cpr
+from app.ingestion import AUDIO_EXTENSIONS, extract_upload_text, transcribe_audio_bytes
 from app.session_store import SessionStore
+from app.whatsapp import handle_whatsapp_webhook
 
 
 app = FastAPI(title="Expert Agent", version="0.1.0")
 agent = ExpertAgent(model="gpt-4.1")
 session_store = SessionStore()
-TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
-AUDIO_EXTENSIONS = {".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".wav", ".webm"}
 WHATSAPP_OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
@@ -129,71 +123,6 @@ class ArtifactRequest(BaseModel):
 class CPRRequest(BaseModel):
     topic: str = ""
     initiative_name: str = ""
-
-
-def _extract_upload_text(upload: UploadFile) -> str:
-    filename = upload.filename or "upload"
-    suffix = Path(filename).suffix.lower()
-    content = upload.file.read()
-
-    if suffix in {".txt", ".md", ".csv", ".json"}:
-        return content.decode("utf-8", errors="ignore")
-    if suffix == ".docx":
-        doc = Document(BytesIO(content))
-        return "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-    if suffix == ".pdf":
-        reader = PdfReader(BytesIO(content))
-        return "\n".join(page.extract_text() or "" for page in reader.pages)
-
-    raise HTTPException(status_code=400, detail=f"Unsupported file type: {suffix or 'unknown'}")
-
-
-def _transcribe_audio_bytes(*, api_key: str, filename: str, content: bytes) -> str:
-    audio_file = BytesIO(content)
-    audio_file.name = filename
-    client = OpenAI(api_key=api_key)
-    transcript = client.audio.transcriptions.create(
-        model=TRANSCRIBE_MODEL,
-        file=audio_file,
-    )
-    return getattr(transcript, "text", "") or ""
-
-
-async def _download_twilio_media(url: str) -> bytes:
-    auth = None
-    if TWILIO_ACCOUNT_SID and TWILIO_ACCOUNT_AUTH_TOKEN:
-        auth = (TWILIO_ACCOUNT_SID, TWILIO_ACCOUNT_AUTH_TOKEN)
-    async with httpx.AsyncClient(timeout=30.0, auth=auth) as client:
-        response = await client.get(url)
-        response.raise_for_status()
-        return response.content
-
-
-def _twilio_request_valid(request: Request, form_data: dict[str, str]) -> bool:
-    if not TWILIO_AUTH_TOKEN:
-        return True
-    signature = request.headers.get("X-Twilio-Signature", "")
-    validator = RequestValidator(TWILIO_AUTH_TOKEN)
-    return validator.validate(str(request.url), form_data, signature)
-
-
-def _format_whatsapp_help() -> str:
-    return (
-        "Expert Agent is ready. You can reply in plain language.\n\n"
-        "Useful commands:\n"
-        "role: table_games | cage_operations | game_designer | finance | compliance | marketing | analytics | architecture | qe | product\n"
-        "topic: <what we are discussing>\n"
-        "initiative: <initiative name>\n"
-        "summary\n"
-        "reset"
-    )
-
-
-def _parse_whatsapp_command(body: str) -> Tuple[Optional[str], Optional[str]]:
-    if ":" not in body:
-        return None, None
-    command, value = body.split(":", 1)
-    return command.strip().lower(), value.strip()
 
 
 @app.get("/health")
@@ -411,7 +340,7 @@ async def extract(
                 )
             content = await upload.read()
             try:
-                text = _transcribe_audio_bytes(
+                text = transcribe_audio_bytes(
                     api_key=api_key.strip(),
                     filename=filename,
                     content=content,
@@ -419,132 +348,23 @@ async def extract(
             except Exception as exc:  # pragma: no cover - network/API failures
                 raise HTTPException(status_code=500, detail=f"Audio transcription failed: {exc}") from exc
         else:
-            text = _extract_upload_text(upload)
+            text = extract_upload_text(upload)
         extracted.append({"filename": upload.filename or "upload", "text": text[:20000]})
     return {"files": extracted}
 
 
 @app.post("/webhooks/twilio/whatsapp")
 async def whatsapp_webhook(request: Request) -> Response:
-    form = await request.form()
-    form_data = {key: str(value) for key, value in form.items()}
-
-    if not _twilio_request_valid(request, form_data):
-        raise HTTPException(status_code=403, detail="Invalid Twilio signature.")
-
-    from_number = form_data.get("From", "")
-    body = (form_data.get("Body") or "").strip()
-    profile_name = form_data.get("ProfileName", "")
-    num_media = int(form_data.get("NumMedia", "0") or "0")
-
-    if not from_number:
-        raise HTTPException(status_code=400, detail="Missing From number.")
-
-    session = session_store.get_session(from_number)
-    if profile_name and not session.get("participant_name"):
-        session = session_store.update_session(from_number, participant_name=profile_name)
-
-    response = MessagingResponse()
-
-    if not WHATSAPP_OPENAI_API_KEY:
-        response.message("WhatsApp interviewing is not configured yet. Set OPENAI_API_KEY on the server first.")
-        return Response(content=str(response), media_type="application/xml")
-
-    lower_body = body.lower()
-    command, value = _parse_whatsapp_command(body)
-
-    if lower_body in {"help", "menu", "start", "/start"}:
-        response.message(_format_whatsapp_help())
-        return Response(content=str(response), media_type="application/xml")
-
-    if lower_body in {"reset", "/reset"}:
-        session_store.reset_session(from_number)
-        response.message("Session reset. Send 'role: ...' and 'topic: ...' when you're ready, or just start talking.")
-        return Response(content=str(response), media_type="application/xml")
-
-    if lower_body in {"summary", "/summary"}:
-        prompt = (
-            "Please synthesize this session so far into a concise discovery summary with "
-            "business case, workflows, risks, assumptions, dependencies, and the most important gaps."
-        )
-        history = session_store.get_messages(from_number, WHATSAPP_HISTORY_LIMIT)
-        reply = agent.chat(
-            api_key=WHATSAPP_OPENAI_API_KEY,
-            initiative_name=session.get("initiative_name", ""),
-            participant_name=session.get("participant_name", ""),
-            participant_role=session.get("participant_role", "product"),
-            topic=session.get("topic", ""),
-            supporting_context=session.get("supporting_context", ""),
-            messages=history + [{"role": "user", "content": prompt}],
-        )
-        session_store.add_message(from_number, "user", prompt)
-        session_store.add_message(from_number, "assistant", reply)
-        response.message(reply[:1500])
-        return Response(content=str(response), media_type="application/xml")
-
-    if command == "role" and value:
-        session = session_store.update_session(from_number, participant_role=value)
-        response.message(f"Role updated to {session['participant_role']}.")
-        return Response(content=str(response), media_type="application/xml")
-
-    if command == "topic" and value:
-        session = session_store.update_session(from_number, topic=value)
-        response.message(f"Topic updated to: {session['topic']}")
-        return Response(content=str(response), media_type="application/xml")
-
-    if command == "initiative" and value:
-        session = session_store.update_session(from_number, initiative_name=value)
-        response.message(f"Initiative updated to: {session['initiative_name']}")
-        return Response(content=str(response), media_type="application/xml")
-
-    supporting_context = session.get("supporting_context", "")
-    if num_media > 0:
-        media_summaries: list[str] = []
-        for index in range(num_media):
-            media_url = form_data.get(f"MediaUrl{index}", "")
-            media_content_type = form_data.get(f"MediaContentType{index}", "")
-            if not media_url:
-                continue
-            try:
-                download_result = _download_twilio_media(media_url)
-                content = await download_result if inspect.isawaitable(download_result) else download_result
-                if media_content_type.startswith("audio/"):
-                    extension = media_content_type.split("/")[-1]
-                    transcript = _transcribe_audio_bytes(
-                        api_key=WHATSAPP_OPENAI_API_KEY,
-                        filename=f"whatsapp-audio-{index}.{extension}",
-                        content=content,
-                    )
-                    media_summaries.append(f"Audio transcript {index + 1}: {transcript}")
-                else:
-                    media_summaries.append(f"Received media {index + 1} with content type {media_content_type}.")
-            except Exception as exc:  # pragma: no cover - network/API failures
-                media_summaries.append(f"Media {index + 1} could not be processed: {exc}")
-        if media_summaries:
-            supporting_context = (supporting_context + "\n\n" + "\n".join(media_summaries)).strip()
-            session = session_store.update_session(from_number, supporting_context=supporting_context)
-
-    if not body and num_media > 0:
-        body = "Please use the uploaded media as input for this interview."
-
-    if not body:
-        response.message("I didn't receive any text yet. You can answer in plain language or send 'help'.")
-        return Response(content=str(response), media_type="application/xml")
-
-    session_store.add_message(from_number, "user", body)
-    history = session_store.get_messages(from_number, WHATSAPP_HISTORY_LIMIT)
-    reply = agent.chat(
-        api_key=WHATSAPP_OPENAI_API_KEY,
-        initiative_name=session.get("initiative_name", ""),
-        participant_name=session.get("participant_name", "") or profile_name,
-        participant_role=session.get("participant_role", "product"),
-        topic=session.get("topic", ""),
-        supporting_context=session.get("supporting_context", ""),
-        messages=history,
+    return await handle_whatsapp_webhook(
+        request=request,
+        session_store=session_store,
+        agent=agent,
+        openai_api_key=WHATSAPP_OPENAI_API_KEY,
+        twilio_auth_token=TWILIO_AUTH_TOKEN,
+        twilio_account_sid=TWILIO_ACCOUNT_SID,
+        twilio_account_auth_token=TWILIO_ACCOUNT_AUTH_TOKEN,
+        history_limit=WHATSAPP_HISTORY_LIMIT,
     )
-    session_store.add_message(from_number, "assistant", reply)
-    response.message(reply[:1500])
-    return Response(content=str(response), media_type="application/xml")
 
 
 @app.get("/", response_class=HTMLResponse)

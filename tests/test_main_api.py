@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from app import main
+from app import whatsapp
 
 
 def test_health_and_config_endpoints(client):
@@ -186,7 +187,7 @@ def test_extract_audio_requires_api_key(client):
 
 
 def test_extract_audio_success(client, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(main, "_transcribe_audio_bytes", lambda **_: "audio transcript")
+    monkeypatch.setattr(main, "transcribe_audio_bytes", lambda **_: "audio transcript")
     response = client.post(
         "/api/extract",
         files=[("files", ("audio.mp3", b"abc", "audio/mpeg"))],
@@ -243,8 +244,8 @@ def test_whatsapp_summary_and_chat_flow(client, monkeypatch: pytest.MonkeyPatch)
 def test_whatsapp_audio_media_flow(client, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(main, "WHATSAPP_OPENAI_API_KEY", "secret")
     monkeypatch.setattr(main, "TWILIO_AUTH_TOKEN", "")
-    monkeypatch.setattr(main, "_download_twilio_media", lambda url: b"voice-note")
-    monkeypatch.setattr(main, "_transcribe_audio_bytes", lambda **_: "voice note transcript")
+    monkeypatch.setattr(whatsapp, "download_twilio_media", lambda url, **_: b"voice-note")
+    monkeypatch.setattr(whatsapp, "transcribe_audio_bytes", lambda **_: "voice note transcript")
     monkeypatch.setattr(main.agent, "chat", lambda **_: "Reply with media context")
 
     response = client.post(
