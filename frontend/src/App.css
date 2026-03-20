@@ -167,6 +167,19 @@
   gap: 0.5rem;
 }
 
+.knowledge-entry__header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.knowledge-entry__meta {
+  color: #a8a8a8;
+  font-size: 0.875rem;
+  margin-top: 0.35rem;
+}
+
 .settings-hotspot {
   position: fixed;
   top: 0;

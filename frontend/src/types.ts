@@ -47,9 +47,16 @@ export type KnowledgeEntry = {
   id: number
   project_id: number
   source_session_id: number | null
+  source_document_id?: number | null
+  source_sme_profile_id?: number | null
   entry_type: string
+  review_status?: string
+  provenance_note?: string
   title: string
   content: string
+  source_session_title?: string
+  source_document_title?: string
+  source_sme_name?: string
 }
 
 export type Artifact = {

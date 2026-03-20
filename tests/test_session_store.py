@@ -116,6 +116,47 @@ def test_channel_session_uses_canonical_discovery_session(tmp_path):
     assert sessions[0]["sme_name"] == "Morgan Dealer"
 
 
+def test_knowledge_entries_capture_review_status_and_provenance(tmp_path):
+    store = SessionStore(tmp_path / "sessions.db")
+    project = store.upsert_project(name="Knowledge Project")
+    sme = store.upsert_sme(
+        name="Jamie SME",
+        whatsapp_phone="whatsapp:+15550000012",
+        role_mode="product",
+    )
+    document = store.add_project_document(
+        project_id=project["id"],
+        title="Workshop Notes",
+        source_type="notes",
+        content="Documented observations",
+    )
+    session = store.upsert_discovery_session(
+        project_id=project["id"],
+        sme_profile_id=sme["id"],
+        title="Facilitated session",
+        interaction_mode="facilitated",
+    )
+
+    entry = store.add_knowledge_entry(
+        project_id=project["id"],
+        entry_type="open_question",
+        title="Outstanding approval path",
+        content="Need to confirm who can approve threshold changes.",
+        source_session_id=session["id"],
+        source_document_id=document["id"],
+        source_sme_profile_id=sme["id"],
+        review_status="needs_review",
+        provenance_note="Captured during PM follow-up.",
+    )
+    entries = store.list_knowledge_entries(project["id"])
+
+    assert entry["review_status"] == "needs_review"
+    assert entries[0]["source_session_title"] == "Facilitated session"
+    assert entries[0]["source_document_title"] == "Workshop Notes"
+    assert entries[0]["source_sme_name"] == "Jamie SME"
+    assert entries[0]["provenance_note"] == "Captured during PM follow-up."
+
+
 def test_reset_session_clears_messages_and_defaults(tmp_path):
     store = SessionStore(tmp_path / "sessions.db")
     store.get_session("whatsapp:+15550000004")

@@ -28,6 +28,13 @@ function groupKnowledge(entries: KnowledgeEntry[]) {
   return Array.from(grouped.entries())
 }
 
+function reviewTagType(status?: string) {
+  if (status === 'confirmed') return 'green'
+  if (status === 'conflicting') return 'red'
+  if (status === 'needs_review') return 'warm-gray'
+  return 'cool-gray'
+}
+
 export function WorkspacePanel({ activeNav, workspace, loadingWorkspace, metrics }: WorkspacePanelProps) {
   if (loadingWorkspace) {
     return (
@@ -164,8 +171,19 @@ export function WorkspacePanel({ activeNav, workspace, loadingWorkspace, metrics
                 <ul className="knowledge-list">
                   {entries.map((entry) => (
                     <li key={entry.id}>
-                      <strong>{entry.title}</strong>
-                      {entry.content ? ` — ${entry.content}` : ''}
+                      <div className="knowledge-entry__header">
+                        <strong>{entry.title}</strong>
+                        <Tag type={reviewTagType(entry.review_status)}>{sentenceCase(entry.review_status ?? 'draft')}</Tag>
+                      </div>
+                      {entry.content ? <div>{entry.content}</div> : null}
+                      {entry.source_session_title || entry.source_document_title || entry.source_sme_name || entry.provenance_note ? (
+                        <div className="knowledge-entry__meta">
+                          {entry.source_session_title ? `Session: ${entry.source_session_title}` : ''}
+                          {entry.source_document_title ? `${entry.source_session_title ? ' · ' : ''}Source: ${entry.source_document_title}` : ''}
+                          {entry.source_sme_name ? `${entry.source_session_title || entry.source_document_title ? ' · ' : ''}SME: ${entry.source_sme_name}` : ''}
+                          {entry.provenance_note ? `${entry.source_session_title || entry.source_document_title || entry.source_sme_name ? ' · ' : ''}${entry.provenance_note}` : ''}
+                        </div>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

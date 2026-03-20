@@ -111,6 +111,10 @@ class KnowledgeEntryRequest(BaseModel):
     title: str
     content: str = ""
     source_session_id: Optional[int] = None
+    source_document_id: Optional[int] = None
+    source_sme_profile_id: Optional[int] = None
+    review_status: str = "draft"
+    provenance_note: str = ""
 
 
 class ArtifactRequest(BaseModel):

@@ -91,6 +91,50 @@ def test_session_creation_auto_assigns_sme_to_project(client):
     assert project_smes[0]["name"] == "Jordan Finance"
 
 
+def test_add_knowledge_entry_with_review_status_and_provenance(client):
+    project_response = client.post("/api/projects", json={"name": "Knowledge API Project"})
+    project_id = project_response.json()["project"]["id"]
+    sme_response = client.post(
+        "/api/smes",
+        json={
+            "name": "Avery Analyst",
+            "whatsapp_phone": "whatsapp:+15551110003",
+            "role_mode": "analytics",
+        },
+    )
+    sme_id = sme_response.json()["profile"]["id"]
+    session_response = client.post(
+        "/api/sessions",
+        json={"project_id": project_id, "title": "Analytics session", "sme_profile_id": sme_id},
+    )
+    session_id = session_response.json()["session"]["id"]
+    document_response = client.post(
+        f"/api/projects/{project_id}/documents",
+        json={"title": "Report sample", "source_type": "report", "content": "Baseline data"},
+    )
+    document_id = document_response.json()["document"]["id"]
+
+    response = client.post(
+        "/api/knowledge",
+        json={
+            "project_id": project_id,
+            "entry_type": "risk",
+            "title": "Reporting latency risk",
+            "content": "Need to confirm whether near-real-time reporting is required.",
+            "source_session_id": session_id,
+            "source_document_id": document_id,
+            "source_sme_profile_id": sme_id,
+            "review_status": "conflicting",
+            "provenance_note": "Raised during analytics review.",
+        },
+    )
+
+    assert response.status_code == 200
+    workspace = client.get(f"/api/projects/{project_id}/workspace").json()
+    assert workspace["knowledge"][0]["review_status"] == "conflicting"
+    assert workspace["knowledge"][0]["source_document_title"] == "Report sample"
+
+
 def test_upsert_sme_requires_name_and_phone(client):
     assert client.post("/api/smes", json={"name": "", "whatsapp_phone": "x"}).status_code == 400
     assert client.post("/api/smes", json={"name": "Test", "whatsapp_phone": ""}).status_code == 400

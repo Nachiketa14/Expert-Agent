@@ -140,16 +140,34 @@ class SessionStore:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     project_id INTEGER NOT NULL,
                     source_session_id INTEGER,
+                    source_document_id INTEGER,
+                    source_sme_profile_id INTEGER,
                     entry_type TEXT NOT NULL DEFAULT 'assumption',
+                    review_status TEXT NOT NULL DEFAULT 'draft',
+                    provenance_note TEXT NOT NULL DEFAULT '',
                     title TEXT NOT NULL,
                     content TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(project_id) REFERENCES projects(id),
-                    FOREIGN KEY(source_session_id) REFERENCES discovery_sessions(id)
+                    FOREIGN KEY(source_session_id) REFERENCES discovery_sessions(id),
+                    FOREIGN KEY(source_document_id) REFERENCES project_documents(id),
+                    FOREIGN KEY(source_sme_profile_id) REFERENCES sme_profiles(id)
                 )
                 """
             )
+            knowledge_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(knowledge_entries)").fetchall()
+            }
+            for column_name, sql in {
+                "source_document_id": "ALTER TABLE knowledge_entries ADD COLUMN source_document_id INTEGER",
+                "source_sme_profile_id": "ALTER TABLE knowledge_entries ADD COLUMN source_sme_profile_id INTEGER",
+                "review_status": "ALTER TABLE knowledge_entries ADD COLUMN review_status TEXT NOT NULL DEFAULT 'draft'",
+                "provenance_note": "ALTER TABLE knowledge_entries ADD COLUMN provenance_note TEXT NOT NULL DEFAULT ''",
+            }.items():
+                if column_name not in knowledge_columns:
+                    conn.execute(sql)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS project_artifacts (
@@ -514,10 +532,17 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, project_id, source_session_id, entry_type, title, content, created_at, updated_at
-                FROM knowledge_entries
-                WHERE project_id = ?
-                ORDER BY updated_at DESC, title ASC
+                SELECT ke.id, ke.project_id, ke.source_session_id, ke.source_document_id, ke.source_sme_profile_id,
+                       ke.entry_type, ke.review_status, ke.provenance_note, ke.title, ke.content, ke.created_at, ke.updated_at,
+                       ds.title AS source_session_title,
+                       pd.title AS source_document_title,
+                       sp.name AS source_sme_name
+                FROM knowledge_entries ke
+                LEFT JOIN discovery_sessions ds ON ds.id = ke.source_session_id
+                LEFT JOIN project_documents pd ON pd.id = ke.source_document_id
+                LEFT JOIN sme_profiles sp ON sp.id = ke.source_sme_profile_id
+                WHERE ke.project_id = ?
+                ORDER BY ke.updated_at DESC, ke.title ASC
                 """,
                 (project_id,),
             ).fetchall()
@@ -531,18 +556,36 @@ class SessionStore:
         title: str,
         content: str = "",
         source_session_id: Optional[int] = None,
+        source_document_id: Optional[int] = None,
+        source_sme_profile_id: Optional[int] = None,
+        review_status: str = "draft",
+        provenance_note: str = "",
     ) -> dict[str, Any]:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO knowledge_entries (project_id, source_session_id, entry_type, title, content)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO knowledge_entries (
+                    project_id, source_session_id, source_document_id, source_sme_profile_id,
+                    entry_type, review_status, provenance_note, title, content
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (project_id, source_session_id, entry_type.strip() or "assumption", title.strip(), content.strip()),
+                (
+                    project_id,
+                    source_session_id,
+                    source_document_id,
+                    source_sme_profile_id,
+                    entry_type.strip() or "assumption",
+                    review_status.strip() or "draft",
+                    provenance_note.strip(),
+                    title.strip(),
+                    content.strip(),
+                ),
             )
             row = conn.execute(
                 """
-                SELECT id, project_id, source_session_id, entry_type, title, content, created_at, updated_at
+                SELECT id, project_id, source_session_id, source_document_id, source_sme_profile_id,
+                       entry_type, review_status, provenance_note, title, content, created_at, updated_at
                 FROM knowledge_entries
                 WHERE id = last_insert_rowid()
                 """
