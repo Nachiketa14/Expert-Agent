@@ -22,6 +22,43 @@ A project represents a discovery effort such as Cage, Game Studio, or a platform
 
 The discovery template should define the structured sections the system is expected to fill over time, such as workflows, rules, constraints, assumptions, dependencies, and objectives.
 
+### Project Types
+
+The system supports more than one project type within the same discovery model. This is not a separate system or a separate workflow engine. It is a configuration of the existing discovery system using the same session model, conversational agent, knowledge model, and output patterns.
+
+#### Full Discovery Project
+
+This is the existing discovery model already described in this specification. It is used for broader product, platform, or business discovery efforts where the goal is to build a fuller understanding of objectives, workflows, rules, dependencies, constraints, and outputs over time.
+
+#### Change Request Discovery Project
+
+A Change Request Discovery Project is a narrowly scoped project used to clarify and structure a customer change request. It is designed for faster intake, tighter questioning, and more standardized output generation when the incoming request is smaller, under-specified, or missing important business context.
+
+Required inputs:
+
+- customer change request as raw input
+- PM narrative or current understanding
+- clarification questions or hypotheses
+- supporting documents or notes
+
+Optional input:
+
+- target Jira issue ID when an existing issue should be updated
+
+Behavior:
+
+- uses the same session model, including async SME interaction, PM-facilitated sessions, and transcript ingestion
+- uses the same conversational agent
+- applies a more structured questioning approach focused on completeness and clarity
+- emphasizes business intent, scope, constraints, dependencies, and acceptance criteria
+
+Output:
+
+- structured change request content suitable for a Jira description
+- includes business need, requested change, rationale, constraints, dependencies, and acceptance criteria
+
+This project type should be treated as a lighter-weight configuration of the existing discovery system. It uses the same knowledge model, session engine, and interaction patterns, but narrows the scope so smaller requests can be clarified and prepared for downstream product and development intake more efficiently.
+
 ### Subject Matter Expert
 
 Each SME is a contextual contributor with:
@@ -94,6 +131,122 @@ Requirements:
   - engineering and QE handoff outputs
 
 ## Interaction Model
+
+## Experience and Interaction Model
+
+The system must support a structured but flexible user experience that enables both product managers and subject matter experts to participate in an ongoing discovery process. The interface should prioritize clarity, continuity, and ease of interaction over rigid workflows.
+
+### PM Workspace
+
+The primary interface for product managers is a split-view workspace.
+
+Structure:
+
+- left panel for navigation and project elements
+- main panel for the active content area
+
+The left panel must include:
+
+- project overview
+- SMEs
+- sessions
+- knowledge model
+- outputs
+- source materials
+
+The main panel displays the selected content and supports drill-in to detailed views.
+
+The workspace must allow the PM to:
+
+- move easily between SMEs, sessions, and outputs
+- monitor discovery progress across contributors
+- access both conversational data and structured knowledge
+
+### SME Interaction Experience
+
+The SME experience must be a hybrid between conversational chat and guided interview.
+
+Requirements:
+
+- interaction should feel like a natural conversation with a knowledgeable domain peer
+- the agent asks one question at a time
+- follow-up questions adapt based on responses
+- the system guides the SME through topics without enforcing rigid forms
+
+Session capabilities:
+
+- start session
+- pause session
+- resume session later
+- explicitly submit session when complete
+
+The SME should always feel:
+
+- guided, but not constrained
+- conversational, but purposeful
+
+### Session Visibility and Management
+
+The system must support visibility into all sessions for each SME.
+
+The PM should be able to:
+
+- view all sessions associated with an SME
+- see session status such as in progress, paused, or submitted
+- identify the interaction mode such as async, facilitated, or transcript
+
+Session history must be persistent and accessible.
+
+### Knowledge Representation
+
+The system must present both conversational and structured views of discovery.
+
+The PM must be able to:
+
+- view raw conversations and transcripts
+- view structured knowledge derived from those inputs
+
+Structured knowledge should include:
+
+- workflows
+- business rules
+- constraints
+- dependencies
+- assumptions
+- glossary terms
+
+The structured view should update as new information is captured across sessions.
+
+### Output Interaction
+
+Outputs must be accessible within the workspace and linked to the knowledge model.
+
+Requirements:
+
+- outputs are generated on demand by the PM
+- outputs can be revisited and regenerated as knowledge evolves
+- outputs should reflect the current state of the knowledge model
+
+### Navigation and Flow
+
+The system must support multiple valid entry points depending on user intent.
+
+A PM may:
+
+- start or continue discovery sessions
+- review SME activity
+- generate or refine outputs
+- explore the knowledge model
+
+No single workflow path should be enforced. The system must allow flexible navigation based on the stage of discovery.
+
+### Design Principles
+
+- prioritize continuity across sessions and interactions
+- support both conversational and structured understanding
+- allow flexible entry points and workflows
+- guide users without over-constraining them
+- maintain alignment with business-level thinking and avoid unnecessary technical depth
 
 ### Interview Modes
 

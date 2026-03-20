@@ -1,6 +1,170 @@
-.app-content {
-  padding-top: 3rem;
-  padding-bottom: 4rem;
+.workspace-shell {
+  display: grid;
+  grid-template-columns: 18rem 1fr;
+  min-height: calc(100vh - 3rem);
+}
+
+.workspace-nav {
+  position: sticky;
+  top: 3rem;
+  height: calc(100vh - 3rem);
+  padding: 1.5rem 1rem;
+  border-right: 1px solid #393939;
+  background: #161616;
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+}
+
+.workspace-nav__header {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.workspace-nav__context {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.workspace-nav__menu {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.workspace-nav__item {
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #f4f4f4;
+  padding: 0.85rem 0.95rem;
+  border-radius: 0.75rem;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.workspace-nav__item:hover,
+.workspace-nav__item.is-active {
+  background: #262626;
+  border-color: #393939;
+}
+
+.workspace-main {
+  padding: 2rem 2rem 4rem;
+}
+
+.workspace-hero {
+  padding: 0 0 1.5rem;
+  max-width: 64rem;
+}
+
+.workspace-hero h1 {
+  max-width: 54rem;
+  margin: 0 0 1rem;
+}
+
+.hero-copy {
+  max-width: 48rem;
+  color: #c6c6c6;
+  margin-bottom: 1.5rem;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.workspace-panel {
+  min-height: 30rem;
+}
+
+.panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.75rem;
+  color: #a8a8a8;
+  margin-bottom: 0.75rem;
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.metric-block,
+.session-card,
+.knowledge-group {
+  padding: 1rem;
+  background: #262626;
+  border-radius: 0.75rem;
+}
+
+.metric-block {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.metric-label {
+  font-size: 0.75rem;
+  color: #a8a8a8;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.text-block {
+  margin-bottom: 1.25rem;
+}
+
+.panel-note,
+.roster-entry span,
+.session-card span {
+  color: #c6c6c6;
+}
+
+.roster-entry {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.session-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.session-card {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.session-card__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.knowledge-groups {
+  display: grid;
+  gap: 1rem;
+}
+
+.knowledge-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.5rem;
 }
 
 .settings-hotspot {
@@ -16,7 +180,7 @@
   position: fixed;
   top: 3rem;
   right: 0;
-  width: 26rem;
+  width: 28rem;
   max-width: calc(100vw - 2rem);
   height: calc(100vh - 4rem);
   background: #262626;
@@ -64,89 +228,29 @@
   flex-wrap: wrap;
 }
 
-.hero {
-  padding: 2rem 2rem 1rem;
-  max-width: 68rem;
-}
-
-.eyebrow {
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-size: 0.75rem;
-  color: #a8a8a8;
-  margin-bottom: 0.75rem;
-}
-
-.hero h1 {
-  max-width: 52rem;
-  margin: 0 0 1rem;
-}
-
-.hero-copy {
-  max-width: 46rem;
-  color: #c6c6c6;
-  margin-bottom: 1.5rem;
-}
-
-.hero-actions {
-  display: flex;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-
-.dashboard-grid,
-.workspace-grid {
-  margin-top: 1rem;
-  padding-right: 2rem;
-}
-
-.status-tile,
-.panel {
-  height: 100%;
-}
-
-.tile-kicker {
-  font-size: 0.75rem;
-  color: #a8a8a8;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.status-row {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  margin-top: 1rem;
-}
-
-.panel-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-
-.field-stack {
-  display: grid;
-  gap: 1rem;
-}
-
-.roster-entry {
-  display: grid;
-  gap: 0.25rem;
-}
-
-.roster-entry span {
-  color: #c6c6c6;
-}
-
 @media (max-width: 1056px) {
   .settings-drawer {
     width: 22rem;
   }
+}
 
-  .workspace-grid {
-    padding-right: 0;
+@media (max-width: 900px) {
+  .workspace-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .workspace-nav {
+    position: static;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid #393939;
+  }
+
+  .workspace-main {
+    padding: 1.5rem 1rem 3rem;
+  }
+
+  .overview-grid {
+    grid-template-columns: 1fr;
   }
 }

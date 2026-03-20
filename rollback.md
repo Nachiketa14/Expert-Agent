@@ -31,3 +31,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - system spec and scope alignment
 - Commit: `4ea821a`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 12:25
+
+- Title: CPR checkpoint - change request discovery project type
+- Commit: `2cefa8f`
+- Notes: Automatic CPR checkpoint.

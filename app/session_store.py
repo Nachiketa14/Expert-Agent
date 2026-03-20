@@ -85,6 +85,53 @@ class SessionStore:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS discovery_sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id INTEGER NOT NULL,
+                    sme_profile_id INTEGER,
+                    title TEXT NOT NULL DEFAULT '',
+                    interaction_mode TEXT NOT NULL DEFAULT 'async',
+                    status TEXT NOT NULL DEFAULT 'in_progress',
+                    summary TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(project_id) REFERENCES projects(id),
+                    FOREIGN KEY(sme_profile_id) REFERENCES sme_profiles(id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS knowledge_entries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id INTEGER NOT NULL,
+                    source_session_id INTEGER,
+                    entry_type TEXT NOT NULL DEFAULT 'assumption',
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(project_id) REFERENCES projects(id),
+                    FOREIGN KEY(source_session_id) REFERENCES discovery_sessions(id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS project_artifacts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id INTEGER NOT NULL,
+                    artifact_type TEXT NOT NULL DEFAULT 'brief',
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(project_id) REFERENCES projects(id)
+                )
+                """
+                )
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS sme_profiles (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL,
@@ -235,6 +282,177 @@ class SessionStore:
                 """
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def list_discovery_sessions(self, project_id: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT ds.id, ds.project_id, ds.sme_profile_id, ds.title, ds.interaction_mode, ds.status, ds.summary,
+                       ds.created_at, ds.updated_at,
+                       sp.name AS sme_name, sp.role_mode AS sme_role, sp.vertical AS sme_vertical
+                FROM discovery_sessions ds
+                LEFT JOIN sme_profiles sp ON sp.id = ds.sme_profile_id
+                WHERE ds.project_id = ?
+                ORDER BY ds.updated_at DESC, ds.id DESC
+                """,
+                (project_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def upsert_discovery_session(
+        self,
+        *,
+        project_id: int,
+        title: str,
+        interaction_mode: str = "async",
+        status: str = "in_progress",
+        summary: str = "",
+        session_id: int | None = None,
+        sme_profile_id: int | None = None,
+    ) -> dict[str, Any]:
+        payload = {
+            "project_id": project_id,
+            "sme_profile_id": sme_profile_id,
+            "title": title.strip() or "Discovery Session",
+            "interaction_mode": interaction_mode.strip() or "async",
+            "status": status.strip() or "in_progress",
+            "summary": summary.strip(),
+        }
+        with self._connect() as conn:
+            if session_id:
+                conn.execute(
+                    """
+                    UPDATE discovery_sessions
+                    SET sme_profile_id = :sme_profile_id,
+                        title = :title,
+                        interaction_mode = :interaction_mode,
+                        status = :status,
+                        summary = :summary,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = :session_id AND project_id = :project_id
+                    """,
+                    {**payload, "session_id": session_id},
+                )
+                row = conn.execute(
+                    """
+                    SELECT id, project_id, sme_profile_id, title, interaction_mode, status, summary, created_at, updated_at
+                    FROM discovery_sessions
+                    WHERE id = ? AND project_id = ?
+                    """,
+                    (session_id, project_id),
+                ).fetchone()
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO discovery_sessions
+                    (project_id, sme_profile_id, title, interaction_mode, status, summary)
+                    VALUES (:project_id, :sme_profile_id, :title, :interaction_mode, :status, :summary)
+                    """,
+                    payload,
+                )
+                row = conn.execute(
+                    """
+                    SELECT id, project_id, sme_profile_id, title, interaction_mode, status, summary, created_at, updated_at
+                    FROM discovery_sessions
+                    WHERE id = last_insert_rowid()
+                    """
+                ).fetchone()
+        return dict(row) if row else payload
+
+    def list_knowledge_entries(self, project_id: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, project_id, source_session_id, entry_type, title, content, created_at, updated_at
+                FROM knowledge_entries
+                WHERE project_id = ?
+                ORDER BY updated_at DESC, title ASC
+                """,
+                (project_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_knowledge_entry(
+        self,
+        *,
+        project_id: int,
+        entry_type: str,
+        title: str,
+        content: str = "",
+        source_session_id: int | None = None,
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO knowledge_entries (project_id, source_session_id, entry_type, title, content)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (project_id, source_session_id, entry_type.strip() or "assumption", title.strip(), content.strip()),
+            )
+            row = conn.execute(
+                """
+                SELECT id, project_id, source_session_id, entry_type, title, content, created_at, updated_at
+                FROM knowledge_entries
+                WHERE id = last_insert_rowid()
+                """
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def list_project_artifacts(self, project_id: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, project_id, artifact_type, title, content, created_at, updated_at
+                FROM project_artifacts
+                WHERE project_id = ?
+                ORDER BY updated_at DESC, title ASC
+                """,
+                (project_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_project_artifact(
+        self,
+        *,
+        project_id: int,
+        artifact_type: str,
+        title: str,
+        content: str = "",
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO project_artifacts (project_id, artifact_type, title, content)
+                VALUES (?, ?, ?, ?)
+                """,
+                (project_id, artifact_type.strip() or "brief", title.strip(), content.strip()),
+            )
+            row = conn.execute(
+                """
+                SELECT id, project_id, artifact_type, title, content, created_at, updated_at
+                FROM project_artifacts
+                WHERE id = last_insert_rowid()
+                """
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def project_workspace(self, project_id: int) -> dict[str, Any] | None:
+        project = self.get_project(project_id)
+        if not project:
+            return None
+        smes = self.list_smes()
+        sessions = self.list_discovery_sessions(project_id)
+        knowledge = self.list_knowledge_entries(project_id)
+        artifacts = self.list_project_artifacts(project_id)
+        documents = self.list_project_documents(project_id)
+        return {
+            "project": project,
+            "smes": smes,
+            "sessions": sessions,
+            "knowledge": knowledge,
+            "artifacts": artifacts,
+            "documents": documents,
+        }
 
     def get_project(self, project_id: int) -> dict[str, Any] | None:
         with self._connect() as conn:

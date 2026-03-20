@@ -72,6 +72,44 @@ class SMERecommendationRequest(BaseModel):
     limit: int = 5
 
 
+class ProjectRequest(BaseModel):
+    name: str
+    description: str = ""
+    default_agent: str = "Expert Agent"
+    platform_context: str = ""
+
+
+class ProjectDocumentRequest(BaseModel):
+    title: str
+    source_type: str = "uploaded"
+    content: str
+
+
+class DiscoverySessionRequest(BaseModel):
+    project_id: int
+    title: str
+    interaction_mode: str = "async"
+    status: str = "in_progress"
+    summary: str = ""
+    session_id: int | None = None
+    sme_profile_id: int | None = None
+
+
+class KnowledgeEntryRequest(BaseModel):
+    project_id: int
+    entry_type: str
+    title: str
+    content: str = ""
+    source_session_id: int | None = None
+
+
+class ArtifactRequest(BaseModel):
+    project_id: int
+    artifact_type: str
+    title: str
+    content: str = ""
+
+
 class CPRRequest(BaseModel):
     topic: str = ""
     initiative_name: str = ""
@@ -252,6 +290,70 @@ def recommend_smes(request: SMERecommendationRequest) -> dict[str, object]:
     if not request.topic.strip():
         raise HTTPException(status_code=400, detail="A topic is required for SME recommendations.")
     return {"profiles": session_store.recommend_smes(request.topic, limit=request.limit)}
+
+
+@app.get("/api/projects")
+def list_projects() -> dict[str, object]:
+    return {"projects": session_store.list_projects()}
+
+
+@app.post("/api/projects")
+def upsert_project(request: ProjectRequest) -> dict[str, object]:
+    if not request.name.strip():
+        raise HTTPException(status_code=400, detail="Project name is required.")
+    project = session_store.upsert_project(**request.model_dump())
+    return {"project": project}
+
+
+@app.get("/api/projects/{project_id}/workspace")
+def project_workspace(project_id: int) -> dict[str, object]:
+    workspace = session_store.project_workspace(project_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return workspace
+
+
+@app.post("/api/projects/{project_id}/documents")
+def add_project_document(project_id: int, request: ProjectDocumentRequest) -> dict[str, object]:
+    if not request.title.strip():
+        raise HTTPException(status_code=400, detail="Document title is required.")
+    if not request.content.strip():
+        raise HTTPException(status_code=400, detail="Document content is required.")
+    document = session_store.add_project_document(
+        project_id=project_id,
+        title=request.title,
+        source_type=request.source_type,
+        content=request.content,
+    )
+    return {"document": document}
+
+
+@app.post("/api/sessions")
+def upsert_discovery_session(request: DiscoverySessionRequest) -> dict[str, object]:
+    if not session_store.get_project(request.project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    session = session_store.upsert_discovery_session(**request.model_dump())
+    return {"session": session}
+
+
+@app.post("/api/knowledge")
+def add_knowledge_entry(request: KnowledgeEntryRequest) -> dict[str, object]:
+    if not session_store.get_project(request.project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if not request.title.strip():
+        raise HTTPException(status_code=400, detail="Knowledge title is required.")
+    entry = session_store.add_knowledge_entry(**request.model_dump())
+    return {"entry": entry}
+
+
+@app.post("/api/artifacts")
+def add_artifact(request: ArtifactRequest) -> dict[str, object]:
+    if not session_store.get_project(request.project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if not request.title.strip():
+        raise HTTPException(status_code=400, detail="Artifact title is required.")
+    artifact = session_store.add_project_artifact(**request.model_dump())
+    return {"artifact": artifact}
 
 
 @app.post("/api/extract")
