@@ -19,3 +19,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - project and SME session management
 - Commit: `1fa064a`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 11:05
+
+- Title: CPR checkpoint - Carbon frontend and settings drawer
+- Commit: `7eab6f8`
+- Notes: Automatic CPR checkpoint.

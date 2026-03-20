@@ -1,0 +1,152 @@
+.app-content {
+  padding-top: 3rem;
+  padding-bottom: 4rem;
+}
+
+.settings-hotspot {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 16px;
+  height: 100vh;
+  z-index: 8000;
+}
+
+.settings-drawer {
+  position: fixed;
+  top: 3rem;
+  right: 0;
+  width: 26rem;
+  max-width: calc(100vw - 2rem);
+  height: calc(100vh - 4rem);
+  background: #262626;
+  border-left: 1px solid #393939;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
+  transform: translateX(calc(100% - 1rem));
+  transition: transform 180ms ease;
+  z-index: 7999;
+  overflow: auto;
+}
+
+.settings-drawer.is-open {
+  transform: translateX(0);
+}
+
+.settings-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1rem 0.5rem;
+}
+
+.settings-drawer__title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 600;
+}
+
+.drawer-panel {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem 0 0;
+}
+
+.drawer-status {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.drawer-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.hero {
+  padding: 2rem 2rem 1rem;
+  max-width: 68rem;
+}
+
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.75rem;
+  color: #a8a8a8;
+  margin-bottom: 0.75rem;
+}
+
+.hero h1 {
+  max-width: 52rem;
+  margin: 0 0 1rem;
+}
+
+.hero-copy {
+  max-width: 46rem;
+  color: #c6c6c6;
+  margin-bottom: 1.5rem;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.dashboard-grid,
+.workspace-grid {
+  margin-top: 1rem;
+  padding-right: 2rem;
+}
+
+.status-tile,
+.panel {
+  height: 100%;
+}
+
+.tile-kicker {
+  font-size: 0.75rem;
+  color: #a8a8a8;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.status-row {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 1rem;
+}
+
+.panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.field-stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.roster-entry {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.roster-entry span {
+  color: #c6c6c6;
+}
+
+@media (max-width: 1056px) {
+  .settings-drawer {
+    width: 22rem;
+  }
+
+  .workspace-grid {
+    padding-right: 0;
+  }
+}
