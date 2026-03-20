@@ -1,0 +1,221 @@
+from __future__ import annotations
+
+from io import BytesIO
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from app import main
+
+
+def test_health_and_config_endpoints(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    config = client.get("/api/config").json()
+    assert "manifest" in config
+    assert "table_games" in config["starter_questions"]
+
+
+def test_upsert_sme_and_recommend(client):
+    response = client.post(
+        "/api/smes",
+        json={
+            "name": "Morgan Ops",
+            "whatsapp_phone": "whatsapp:+15551110000",
+            "role_mode": "table_games",
+            "vertical": "Table Solutions",
+            "expertise": "dealer workflow and pit procedures",
+        },
+    )
+    assert response.status_code == 200
+
+    recommendations = client.post(
+        "/api/smes/recommend",
+        json={"topic": "pit procedures for dealer workflow", "limit": 3},
+    )
+    assert recommendations.status_code == 200
+    assert recommendations.json()["profiles"][0]["name"] == "Morgan Ops"
+
+
+def test_upsert_sme_requires_name_and_phone(client):
+    assert client.post("/api/smes", json={"name": "", "whatsapp_phone": "x"}).status_code == 400
+    assert client.post("/api/smes", json={"name": "Test", "whatsapp_phone": ""}).status_code == 400
+
+
+def test_chat_endpoint_returns_agent_reply(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main.agent, "chat", lambda **_: "Agent reply")
+    response = client.post(
+        "/api/chat",
+        json={
+            "api_key": "secret",
+            "participant_name": "Jamie",
+            "participant_role": "product",
+            "messages": [{"role": "user", "content": "Hello"}],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json() == {"reply": "Agent reply"}
+
+
+def test_test_key_success_and_failure(client, monkeypatch: pytest.MonkeyPatch):
+    class GoodClient:
+        def __init__(self, api_key: str):
+            self.models = SimpleNamespace(list=lambda: [])
+
+    monkeypatch.setattr(main, "OpenAI", GoodClient)
+    ok_response = client.post("/api/test-key", json={"api_key": "secret"})
+    assert ok_response.status_code == 200
+
+    class BadClient:
+        def __init__(self, api_key: str):
+            self.models = SimpleNamespace(list=self._raise)
+
+        def _raise(self):
+            raise RuntimeError("bad key")
+
+    monkeypatch.setattr(main, "OpenAI", BadClient)
+    fail_response = client.post("/api/test-key", json={"api_key": "secret"})
+    assert fail_response.status_code == 400
+
+
+def test_test_twilio_success_and_validation(client, monkeypatch: pytest.MonkeyPatch):
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"friendly_name": "Test Account"}
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url):
+            return FakeResponse()
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    response = client.post("/api/test-twilio", json={"account_sid": "AC123", "auth_token": "token"})
+    assert response.status_code == 200
+    assert "Test Account" in response.json()["message"]
+
+    missing = client.post("/api/test-twilio", json={"account_sid": "", "auth_token": ""})
+    assert missing.status_code == 400
+
+
+def test_extract_supports_text_and_docx(client, sample_docx_bytes):
+    response = client.post(
+        "/api/extract",
+        files=[
+            ("files", ("notes.txt", b"plain text", "text/plain")),
+            ("files", ("profile.docx", sample_docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")),
+        ],
+        data={"api_key": "secret"},
+    )
+    assert response.status_code == 200
+    payload = response.json()["files"]
+    assert payload[0]["text"] == "plain text"
+    assert "Hello from DOCX" in payload[1]["text"]
+
+
+def test_extract_audio_requires_api_key(client):
+    response = client.post(
+        "/api/extract",
+        files=[("files", ("audio.mp3", b"abc", "audio/mpeg"))],
+        data={"api_key": ""},
+    )
+    assert response.status_code == 400
+
+
+def test_extract_audio_success(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main, "_transcribe_audio_bytes", lambda **_: "audio transcript")
+    response = client.post(
+        "/api/extract",
+        files=[("files", ("audio.mp3", b"abc", "audio/mpeg"))],
+        data={"api_key": "secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["files"][0]["text"] == "audio transcript"
+
+
+def test_whatsapp_help_and_commands(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main, "WHATSAPP_OPENAI_API_KEY", "secret")
+    monkeypatch.setattr(main, "TWILIO_AUTH_TOKEN", "")
+
+    help_response = client.post(
+        "/webhooks/twilio/whatsapp",
+        data={"From": "whatsapp:+15551112222", "Body": "help", "NumMedia": "0"},
+    )
+    assert help_response.status_code == 200
+    assert "Useful commands" in help_response.text
+
+    role_response = client.post(
+        "/webhooks/twilio/whatsapp",
+        data={"From": "whatsapp:+15551112222", "Body": "role: finance", "NumMedia": "0"},
+    )
+    assert "Role updated to finance" in role_response.text
+
+    topic_response = client.post(
+        "/webhooks/twilio/whatsapp",
+        data={"From": "whatsapp:+15551112222", "Body": "topic: reconciliation", "NumMedia": "0"},
+    )
+    assert "reconciliation" in topic_response.text
+
+
+def test_whatsapp_summary_and_chat_flow(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main, "WHATSAPP_OPENAI_API_KEY", "secret")
+    monkeypatch.setattr(main, "TWILIO_AUTH_TOKEN", "")
+    monkeypatch.setattr(main.agent, "chat", lambda **_: "Synthesized reply")
+
+    summary_response = client.post(
+        "/webhooks/twilio/whatsapp",
+        data={"From": "whatsapp:+15553334444", "Body": "summary", "NumMedia": "0"},
+    )
+    assert summary_response.status_code == 200
+    assert "Synthesized reply" in summary_response.text
+
+    message_response = client.post(
+        "/webhooks/twilio/whatsapp",
+        data={"From": "whatsapp:+15553334444", "Body": "We need better pit visibility", "NumMedia": "0"},
+    )
+    assert message_response.status_code == 200
+    assert "Synthesized reply" in message_response.text
+
+
+def test_whatsapp_audio_media_flow(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main, "WHATSAPP_OPENAI_API_KEY", "secret")
+    monkeypatch.setattr(main, "TWILIO_AUTH_TOKEN", "")
+    monkeypatch.setattr(main, "_download_twilio_media", lambda url: b"voice-note")
+    monkeypatch.setattr(main, "_transcribe_audio_bytes", lambda **_: "voice note transcript")
+    monkeypatch.setattr(main.agent, "chat", lambda **_: "Reply with media context")
+
+    response = client.post(
+        "/webhooks/twilio/whatsapp",
+        data={
+            "From": "whatsapp:+15556667777",
+            "Body": "",
+            "NumMedia": "1",
+            "MediaUrl0": "https://example.com/media",
+            "MediaContentType0": "audio/mpeg",
+        },
+    )
+    assert response.status_code == 200
+    assert "Reply with media context" in response.text
+    exported = client.get("/api/whatsapp/session/whatsapp:+15556667777").json()
+    assert "voice note transcript" in exported["session"]["supporting_context"]
+
+
+def test_whatsapp_requires_openai_key(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main, "WHATSAPP_OPENAI_API_KEY", "")
+    monkeypatch.setattr(main, "TWILIO_AUTH_TOKEN", "")
+    response = client.post(
+        "/webhooks/twilio/whatsapp",
+        data={"From": "whatsapp:+15550009999", "Body": "hello", "NumMedia": "0"},
+    )
+    assert response.status_code == 200
+    assert "not configured yet" in response.text

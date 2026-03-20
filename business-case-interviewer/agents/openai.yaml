@@ -1,0 +1,8 @@
+interface:
+  display_name: "Expert Agent"
+  short_description: "Interview SMEs and generate product artifacts"
+  brand_color: "#0F766E"
+  default_prompt: "Use $business-case-interviewer to interview SMEs, ingest supporting documents, and produce a PRD, SOW, and downstream delivery artifacts."
+
+policy:
+  allow_implicit_invocation: true
