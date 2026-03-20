@@ -268,6 +268,40 @@ def test_artifact_refresh_and_review_endpoints(client):
     assert reviewed_artifact["refresh_note"] == "Ready for stakeholder circulation."
 
 
+def test_project_context_query_endpoint(client):
+    project_response = client.post(
+        "/api/projects",
+        json={"name": "Context Query Project", "description": "Find discovery context quickly."},
+    )
+    project_id = project_response.json()["project"]["id"]
+    client.post(
+        "/api/knowledge",
+        json={
+            "project_id": project_id,
+            "entry_type": "workflow",
+            "title": "Cage approval workflow",
+            "content": "Cage managers approve exception requests after validation.",
+        },
+    )
+    client.post(
+        f"/api/projects/{project_id}/documents",
+        json={"title": "SOP", "source_type": "sop", "content": "Approval and escalation guidance"},
+    )
+
+    manifest = client.get(f"/api/projects/{project_id}/context/manifest")
+    query = client.post(
+        f"/api/projects/{project_id}/context/query",
+        json={"query": "approval workflow", "limit": 5},
+    )
+
+    assert manifest.status_code == 200
+    assert "knowledge" in manifest.json()["available_scopes"]
+    assert query.status_code == 200
+    payload = query.json()
+    assert payload["results"]
+    assert any(result["scope"] == "knowledge" for result in payload["results"])
+
+
 def test_upsert_sme_requires_name_and_phone(client):
     assert client.post("/api/smes", json={"name": "", "whatsapp_phone": "x"}).status_code == 400
     assert client.post("/api/smes", json={"name": "Test", "whatsapp_phone": ""}).status_code == 400

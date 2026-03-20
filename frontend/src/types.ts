@@ -104,6 +104,29 @@ export type SourceDocument = {
   content: string
 }
 
+export type ContextManifest = {
+  project_id: number
+  project_name: string
+  available_scopes: string[]
+  counts: Record<string, number>
+}
+
+export type ContextQueryResult = {
+  scope: string
+  item_id: number | null
+  title: string
+  snippet: string
+  source_label: string
+  score: number
+}
+
+export type ContextQueryResponse = {
+  query: string
+  scopes: string[]
+  results: ContextQueryResult[]
+  manifest: ContextManifest
+}
+
 export type WorkspaceResponse = {
   project: Project
   smes: SMEProfile[]

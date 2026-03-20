@@ -14,6 +14,7 @@ from app.artifacts import build_artifact_content
 from app.config import settings
 from app.cpr import run_cpr
 from app.ingestion import AUDIO_EXTENSIONS, extract_upload_text, transcribe_audio_bytes
+from app.retrieval import project_context_manifest, query_project_context
 from app.session_store import SessionStore
 from app.whatsapp import handle_whatsapp_webhook
 
@@ -142,6 +143,12 @@ class ArtifactReviewRequest(BaseModel):
 class CPRRequest(BaseModel):
     topic: str = ""
     initiative_name: str = ""
+
+
+class ContextQueryRequest(BaseModel):
+    query: str
+    scopes: list[str] = Field(default_factory=list)
+    limit: int = 8
 
 
 @app.get("/health")
@@ -276,6 +283,29 @@ def project_workspace(project_id: int) -> dict[str, object]:
     if not workspace:
         raise HTTPException(status_code=404, detail="Project not found.")
     return workspace
+
+
+@app.get("/api/projects/{project_id}/context/manifest")
+def project_context(project_id: int) -> dict[str, object]:
+    workspace = session_store.project_workspace(project_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return project_context_manifest(workspace)
+
+
+@app.post("/api/projects/{project_id}/context/query")
+def project_context_query(project_id: int, request: ContextQueryRequest) -> dict[str, object]:
+    workspace = session_store.project_workspace(project_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if not request.query.strip():
+        raise HTTPException(status_code=400, detail="Query text is required.")
+    return query_project_context(
+        workspace,
+        request.query,
+        scopes=request.scopes,
+        limit=request.limit,
+    )
 
 
 @app.get("/api/projects/{project_id}/smes")

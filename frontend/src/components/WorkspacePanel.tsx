@@ -7,10 +7,19 @@ import {
   StructuredListWrapper,
   Tag,
   Tile,
+  TextInput,
 } from '@carbon/react'
 import { ChatLaunch, Document, Folder, NotebookReference, UserAvatar } from '@carbon/icons-react'
 
-import { projectTypeLabel, sentenceCase, type DiscoverySessionDetail, type KnowledgeEntry, type NavKey, type WorkspaceResponse } from '../types'
+import {
+  projectTypeLabel,
+  sentenceCase,
+  type ContextQueryResult,
+  type DiscoverySessionDetail,
+  type KnowledgeEntry,
+  type NavKey,
+  type WorkspaceResponse,
+} from '../types'
 
 type WorkspacePanelProps = {
   activeNav: NavKey
@@ -22,9 +31,14 @@ type WorkspacePanelProps = {
   loadingSessionDetail: boolean
   refreshingArtifactId: number | null
   reviewingArtifactId: number | null
+  contextQuery: string
+  contextResults: ContextQueryResult[]
+  loadingContextQuery: boolean
   onSelectSession: (sessionId: number) => void
   onRefreshArtifact: (artifactId: number) => void
   onReviewArtifact: (artifactId: number, reviewStatus: string) => void
+  onChangeContextQuery: (value: string) => void
+  onRunContextQuery: () => void
 }
 
 function groupKnowledge(entries: KnowledgeEntry[]) {
@@ -60,9 +74,14 @@ export function WorkspacePanel({
   loadingSessionDetail,
   refreshingArtifactId,
   reviewingArtifactId,
+  contextQuery,
+  contextResults,
+  loadingContextQuery,
   onSelectSession,
   onRefreshArtifact,
   onReviewArtifact,
+  onChangeContextQuery,
+  onRunContextQuery,
 }: WorkspacePanelProps) {
   if (loadingWorkspace) {
     return (
@@ -247,6 +266,43 @@ export function WorkspacePanel({
             <NotebookReference size={20} />
           </div>
           <div className="knowledge-groups">
+            <div className="knowledge-group">
+              <p className="eyebrow">Context retrieval</p>
+              <p className="panel-note">
+                Query the current project context the same way a future MCP consumer would: project-scoped, structured, and tied to sessions, knowledge, artifacts, and source materials.
+              </p>
+              <div className="artifact-actions">
+                <TextInput
+                  id="context-query"
+                  labelText="Context query"
+                  placeholder="Find workflows, rules, constraints, or related source evidence"
+                  value={contextQuery}
+                  onChange={(event) => onChangeContextQuery(event.target.value)}
+                />
+                <Button size="sm" kind="secondary" disabled={loadingContextQuery} onClick={onRunContextQuery}>
+                  {loadingContextQuery ? 'Querying…' : 'Run query'}
+                </Button>
+              </div>
+              <div className="knowledge-list">
+                {contextResults.length === 0 ? (
+                  <p className="panel-note">Run a project context query to inspect what the retrieval layer would return.</p>
+                ) : (
+                  contextResults.map((result) => (
+                    <div key={`${result.scope}-${result.item_id}-${result.title}`} className="session-card">
+                      <div className="session-card__header">
+                        <strong>{result.title}</strong>
+                        <Tag type="cool-gray">{sentenceCase(result.scope)}</Tag>
+                      </div>
+                      <p>{result.snippet}</p>
+                      <p className="knowledge-entry__meta">
+                        {result.source_label ? `${sentenceCase(result.source_label)} · ` : ''}
+                        Match score: {result.score}
+                      </p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
             {knowledgeGroups.map(([entryType, entries]) => (
               <div key={entryType} className="knowledge-group">
                 <p className="eyebrow">{sentenceCase(entryType)}</p>

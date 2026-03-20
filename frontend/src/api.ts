@@ -6,6 +6,7 @@ import {
   defaultSessionSeed,
   type Artifact,
   type ConfigResponse,
+  type ContextQueryResponse,
   type DiscoverySessionDetail,
   type HealthResponse,
   type Project,
@@ -146,4 +147,17 @@ export async function reviewArtifact(artifactId: number, reviewStatus: string, r
     body: JSON.stringify({ review_status: reviewStatus, refresh_note: refreshNote }),
   })
   return payload.artifact
+}
+
+export async function queryProjectContext(
+  projectId: number,
+  query: string,
+  scopes: string[] = [],
+  limit = 8,
+): Promise<ContextQueryResponse> {
+  return getJson<ContextQueryResponse>(`/api/projects/${projectId}/context/query`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, scopes, limit }),
+  })
 }

@@ -8,6 +8,7 @@ import {
   fetchHealth,
   fetchSessionDetail,
   fetchWorkspace,
+  queryProjectContext,
   refreshArtifact,
   reviewArtifact,
   saveProject,
@@ -18,7 +19,15 @@ import { SettingsDrawer } from './components/SettingsDrawer'
 import { WorkspaceHero } from './components/WorkspaceHero'
 import { WorkspaceNav } from './components/WorkspaceNav'
 import { WorkspacePanel } from './components/WorkspacePanel'
-import { defaultProjectSeed, type DiscoverySessionDetail, type NavKey, type Project, type StatusState, type WorkspaceResponse } from './types'
+import {
+  defaultProjectSeed,
+  type ContextQueryResult,
+  type DiscoverySessionDetail,
+  type NavKey,
+  type Project,
+  type StatusState,
+  type WorkspaceResponse,
+} from './types'
 
 const OPENAI_STORAGE_KEY = 'expert-agent-openai-api-key'
 const TWILIO_SID_STORAGE_KEY = 'expert-agent-twilio-account-sid'
@@ -35,6 +44,9 @@ export default function App() {
   const [loadingSessionDetail, setLoadingSessionDetail] = useState(false)
   const [refreshingArtifactId, setRefreshingArtifactId] = useState<number | null>(null)
   const [reviewingArtifactId, setReviewingArtifactId] = useState<number | null>(null)
+  const [contextQuery, setContextQuery] = useState('')
+  const [contextResults, setContextResults] = useState<ContextQueryResult[]>([])
+  const [loadingContextQuery, setLoadingContextQuery] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerPinned, setDrawerPinned] = useState(false)
   const [activeNav, setActiveNav] = useState<NavKey>('overview')
@@ -132,6 +144,7 @@ export default function App() {
     try {
       const payload = await fetchWorkspace(projectId)
       setWorkspace(payload)
+      setContextResults([])
       setSelectedProjectId(payload.project.id)
       setProjectName(payload.project.name)
       setProjectType(payload.project.project_type)
@@ -258,6 +271,18 @@ export default function App() {
     }
   }
 
+  async function handleRunContextQuery() {
+    if (!workspace || !contextQuery.trim()) return
+    setLoadingContextQuery(true)
+    try {
+      const response = await queryProjectContext(workspace.project.id, contextQuery.trim())
+      setContextResults(response.results)
+      setActiveNav('knowledge')
+    } finally {
+      setLoadingContextQuery(false)
+    }
+  }
+
   return (
     <Theme theme="g100">
       <SettingsDrawer
@@ -338,9 +363,14 @@ export default function App() {
             loadingSessionDetail={loadingSessionDetail}
             refreshingArtifactId={refreshingArtifactId}
             reviewingArtifactId={reviewingArtifactId}
+            contextQuery={contextQuery}
+            contextResults={contextResults}
+            loadingContextQuery={loadingContextQuery}
             onSelectSession={(sessionId) => void handleSelectSession(sessionId)}
             onRefreshArtifact={(artifactId) => void handleRefreshArtifact(artifactId)}
             onReviewArtifact={(artifactId, reviewStatus) => void handleReviewArtifact(artifactId, reviewStatus)}
+            onChangeContextQuery={setContextQuery}
+            onRunContextQuery={() => void handleRunContextQuery()}
           />
         </main>
       </Content>
