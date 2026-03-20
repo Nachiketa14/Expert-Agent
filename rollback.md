@@ -73,3 +73,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - session drill in and channel refinement phase 7
 - Commit: `971ef37`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 14:19
+
+- Title: CPR checkpoint - phase 8 deployment and config hardening
+- Commit: `1363ae2`
+- Notes: Automatic CPR checkpoint.

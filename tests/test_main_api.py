@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from app import main
+from app.config import RuntimeSettings
 from app import whatsapp
 
 
@@ -14,7 +16,61 @@ def test_health_and_config_endpoints(client):
     assert client.get("/health").json() == {"status": "ok"}
     config = client.get("/api/config").json()
     assert "manifest" in config
+    assert "runtime" in config
     assert "table_games" in config["starter_questions"]
+
+
+def test_root_returns_runtime_fallback_shell(client):
+    original_settings = main.settings
+    main.settings = RuntimeSettings(
+        openai_api_key="",
+        twilio_auth_token="",
+        twilio_account_sid="",
+        twilio_account_auth_token="",
+        whatsapp_history_limit=18,
+        frontend_dist_dir=Path("/tmp/nonexistent-expert-agent-frontend"),
+        frontend_index_file=Path("/tmp/nonexistent-expert-agent-frontend/index.html"),
+    )
+    try:
+        response = client.get("/")
+    finally:
+        main.settings = original_settings
+
+    assert response.status_code == 200
+    assert "backend is running" in response.text
+
+
+def test_root_serves_built_frontend_when_available(client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+    index_file = dist_dir / "index.html"
+    asset_dir = dist_dir / "assets"
+    asset_dir.mkdir()
+    asset_file = asset_dir / "app.js"
+    index_file.write_text("<html><body>Built frontend</body></html>")
+    asset_file.write_text("console.log('asset')")
+
+    monkeypatch.setattr(
+        main,
+        "settings",
+        RuntimeSettings(
+            openai_api_key="",
+            twilio_auth_token="",
+            twilio_account_sid="",
+            twilio_account_auth_token="",
+            whatsapp_history_limit=18,
+            frontend_dist_dir=dist_dir,
+            frontend_index_file=index_file,
+        ),
+    )
+
+    index_response = client.get("/")
+    asset_response = client.get("/assets/app.js")
+
+    assert index_response.status_code == 200
+    assert "Built frontend" in index_response.text
+    assert asset_response.status_code == 200
+    assert "console.log('asset')" in asset_response.text
 
 
 def test_upsert_sme_and_recommend(client):
