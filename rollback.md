@@ -61,3 +61,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - knowledge model formalization phase 5
 - Commit: `8ce6a58`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 13:45
+
+- Title: CPR checkpoint - project type behavior phase 6
+- Commit: `30444c5`
+- Notes: Automatic CPR checkpoint.

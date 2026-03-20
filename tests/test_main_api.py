@@ -62,6 +62,26 @@ def test_project_workspace_uses_project_scoped_smes(client):
     assert workspace.json()["smes"][0]["name"] == "Casey Ops"
 
 
+def test_project_type_and_target_issue_flow_through_api(client):
+    response = client.post(
+        "/api/projects",
+        json={
+            "name": "Change Request Intake",
+            "project_type": "change_request_discovery",
+            "description": "Clarify a small customer request.",
+            "target_issue_id": "CR-42",
+        },
+    )
+    assert response.status_code == 200
+    project = response.json()["project"]
+    assert project["project_type"] == "change_request_discovery"
+    assert project["target_issue_id"] == "CR-42"
+
+    workspace = client.get(f"/api/projects/{project['id']}/workspace")
+    assert workspace.status_code == 200
+    assert workspace.json()["project"]["project_type"] == "change_request_discovery"
+
+
 def test_session_creation_auto_assigns_sme_to_project(client):
     sme_response = client.post(
         "/api/smes",

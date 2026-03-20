@@ -77,7 +77,9 @@ class ProjectSMERequest(BaseModel):
 
 class ProjectRequest(BaseModel):
     name: str
+    project_type: str = "full_discovery"
     description: str = ""
+    target_issue_id: str = ""
     default_agent: str = "Expert Agent"
     platform_context: str = ""
 

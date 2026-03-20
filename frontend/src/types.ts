@@ -13,7 +13,9 @@ export type ConfigResponse = {
 export type Project = {
   id: number
   name: string
+  project_type: 'full_discovery' | 'change_request_discovery'
   description: string
+  target_issue_id: string
   default_agent: string
   platform_context: string
 }
@@ -108,11 +110,22 @@ export const navItems: Array<{ key: NavKey; label: string }> = [
 
 export const defaultProjectSeed = {
   name: 'Progressive Application Refresh',
+  project_type: 'full_discovery' as const,
   description:
     'Discovery workspace for the next iteration of the progressive application, with PM-led setup and SME-driven sessions.',
+  target_issue_id: '',
   default_agent: 'Expert Agent',
   platform_context:
     'Perfect Pay platform context. Keep the conversation business-led, use casino-native language, and connect discovery back to workflows, controls, dependencies, and operator impact.',
+}
+
+export const projectTypeOptions = [
+  { value: 'full_discovery', label: 'Full Discovery Project' },
+  { value: 'change_request_discovery', label: 'Change Request Discovery Project' },
+] as const
+
+export function projectTypeLabel(projectType: Project['project_type']) {
+  return projectType === 'change_request_discovery' ? 'Change Request Discovery Project' : 'Full Discovery Project'
 }
 
 export const defaultSessionSeed = [

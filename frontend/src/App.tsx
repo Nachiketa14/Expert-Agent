@@ -36,7 +36,9 @@ export default function App() {
   const [twilioSid, setTwilioSid] = useState('')
   const [twilioToken, setTwilioToken] = useState('')
   const [projectName, setProjectName] = useState(defaultProjectSeed.name)
+  const [projectType, setProjectType] = useState<Project['project_type']>(defaultProjectSeed.project_type)
   const [projectDescription, setProjectDescription] = useState(defaultProjectSeed.description)
+  const [targetIssueId, setTargetIssueId] = useState(defaultProjectSeed.target_issue_id)
   const [platformContext, setPlatformContext] = useState(defaultProjectSeed.platform_context)
   const [roleMode, setRoleMode] = useState('game_designer')
   const [notes, setNotes] = useState(
@@ -77,7 +79,9 @@ export default function App() {
         if (workspaceData.workspace) {
           setSelectedProjectId(workspaceData.workspace.project.id)
           setProjectName(workspaceData.workspace.project.name)
+          setProjectType(workspaceData.workspace.project.project_type)
           setProjectDescription(workspaceData.workspace.project.description)
+          setTargetIssueId(workspaceData.workspace.project.target_issue_id)
           setPlatformContext(workspaceData.workspace.project.platform_context)
         }
       } catch {
@@ -114,7 +118,9 @@ export default function App() {
       setWorkspace(payload)
       setSelectedProjectId(payload.project.id)
       setProjectName(payload.project.name)
+      setProjectType(payload.project.project_type)
       setProjectDescription(payload.project.description)
+      setTargetIssueId(payload.project.target_issue_id)
       setPlatformContext(payload.project.platform_context)
     } finally {
       setLoadingWorkspace(false)
@@ -174,7 +180,9 @@ export default function App() {
   async function handleSaveProject() {
     const project = await saveProject({
       name: projectName,
+      project_type: projectType,
       description: projectDescription,
+      target_issue_id: targetIssueId,
       default_agent: 'Expert Agent',
       platform_context: platformContext,
     })
@@ -201,7 +209,9 @@ export default function App() {
         projects={projects}
         selectedProjectId={selectedProjectId}
         projectName={projectName}
+        projectType={projectType}
         projectDescription={projectDescription}
+        targetIssueId={targetIssueId}
         platformContext={platformContext}
         roleMode={roleMode}
         notes={notes}
@@ -210,7 +220,9 @@ export default function App() {
         onChangeTwilioToken={setTwilioToken}
         onSelectProject={(projectId) => void loadWorkspace(projectId)}
         onChangeProjectName={setProjectName}
+        onChangeProjectType={(value) => setProjectType(value as Project['project_type'])}
         onChangeProjectDescription={setProjectDescription}
+        onChangeTargetIssueId={setTargetIssueId}
         onChangePlatformContext={setPlatformContext}
         onChangeRoleMode={setRoleMode}
         onChangeNotes={setNotes}

@@ -1,7 +1,7 @@
 import { Button, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Tabs, Tag, TextArea, TextInput } from '@carbon/react'
 import { SettingsAdjust } from '@carbon/icons-react'
 
-import { roleOptions, statusTagType, type Project, type StatusState } from '../types'
+import { projectTypeOptions, roleOptions, statusTagType, type Project, type StatusState } from '../types'
 
 type ServiceStatus = { state: StatusState; text: string }
 
@@ -19,7 +19,9 @@ type SettingsDrawerProps = {
   projects: Project[]
   selectedProjectId: number | null
   projectName: string
+  projectType: Project['project_type']
   projectDescription: string
+  targetIssueId: string
   platformContext: string
   roleMode: string
   notes: string
@@ -28,7 +30,9 @@ type SettingsDrawerProps = {
   onChangeTwilioToken: (value: string) => void
   onSelectProject: (projectId: number) => void
   onChangeProjectName: (value: string) => void
+  onChangeProjectType: (value: string) => void
   onChangeProjectDescription: (value: string) => void
+  onChangeTargetIssueId: (value: string) => void
   onChangePlatformContext: (value: string) => void
   onChangeRoleMode: (value: string) => void
   onChangeNotes: (value: string) => void
@@ -108,7 +112,13 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                   ))}
                 </Select>
                 <TextInput id="project-name" labelText="Project name" value={props.projectName} onChange={(e) => props.onChangeProjectName(e.target.value)} />
+                <Select id="project-type" labelText="Project type" value={props.projectType} onChange={(e) => props.onChangeProjectType(e.target.value)}>
+                  {projectTypeOptions.map((option) => <SelectItem key={option.value} text={option.label} value={option.value} />)}
+                </Select>
                 <TextArea id="project-description" labelText="Discovery scope" rows={4} value={props.projectDescription} onChange={(e) => props.onChangeProjectDescription(e.target.value)} />
+                {props.projectType === 'change_request_discovery' ? (
+                  <TextInput id="target-issue-id" labelText="Target Jira issue ID" value={props.targetIssueId} onChange={(e) => props.onChangeTargetIssueId(e.target.value)} />
+                ) : null}
                 <TextArea id="platform-context" labelText="Platform context" rows={5} value={props.platformContext} onChange={(e) => props.onChangePlatformContext(e.target.value)} />
                 <Select id="role-mode" labelText="Primary interview role" value={props.roleMode} onChange={(e) => props.onChangeRoleMode(e.target.value)}>
                   {roleOptions.map((option) => <SelectItem key={option.value} text={option.label} value={option.value} />)}

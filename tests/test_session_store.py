@@ -157,6 +157,21 @@ def test_knowledge_entries_capture_review_status_and_provenance(tmp_path):
     assert entries[0]["provenance_note"] == "Captured during PM follow-up."
 
 
+def test_project_type_and_target_issue_are_persisted(tmp_path):
+    store = SessionStore(tmp_path / "sessions.db")
+    project = store.upsert_project(
+        name="Change Request Project",
+        project_type="change_request_discovery",
+        description="Clarify a smaller customer request.",
+        target_issue_id="JIRA-123",
+    )
+    loaded = store.get_project(project["id"])
+
+    assert loaded is not None
+    assert loaded["project_type"] == "change_request_discovery"
+    assert loaded["target_issue_id"] == "JIRA-123"
+
+
 def test_reset_session_clears_messages_and_defaults(tmp_path):
     store = SessionStore(tmp_path / "sessions.db")
     store.get_session("whatsapp:+15550000004")

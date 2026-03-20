@@ -9,7 +9,7 @@ import {
 } from '@carbon/react'
 import { ChatLaunch, Document, Folder, NotebookReference, UserAvatar } from '@carbon/icons-react'
 
-import { sentenceCase, type KnowledgeEntry, type NavKey, type WorkspaceResponse } from '../types'
+import { projectTypeLabel, sentenceCase, type KnowledgeEntry, type NavKey, type WorkspaceResponse } from '../types'
 
 type WorkspacePanelProps = {
   activeNav: NavKey
@@ -73,19 +73,33 @@ export function WorkspacePanel({ activeNav, workspace, loadingWorkspace, metrics
               </div>
             ))}
           </div>
-          <div className="text-block">
-            <p className="eyebrow">Discovery focus</p>
-            <p>{workspace.project.description}</p>
-          </div>
-          <div className="text-block">
-            <p className="eyebrow">Platform context</p>
-            <p>{workspace.project.platform_context}</p>
-          </div>
-          <div className="text-block">
-            <p className="eyebrow">Navigation model</p>
-            <p>Move between SMEs, sessions, knowledge, outputs, and source materials without forcing a rigid workflow path.</p>
-          </div>
-        </Tile>
+            <div className="text-block">
+              <p className="eyebrow">Project type</p>
+              <p>{projectTypeLabel(workspace.project.project_type)}</p>
+            </div>
+            <div className="text-block">
+              <p className="eyebrow">Discovery focus</p>
+              <p>{workspace.project.description}</p>
+            </div>
+            {workspace.project.project_type === 'change_request_discovery' && workspace.project.target_issue_id ? (
+              <div className="text-block">
+                <p className="eyebrow">Target Jira issue</p>
+                <p>{workspace.project.target_issue_id}</p>
+              </div>
+            ) : null}
+            <div className="text-block">
+              <p className="eyebrow">Platform context</p>
+              <p>{workspace.project.platform_context}</p>
+            </div>
+            <div className="text-block">
+              <p className="eyebrow">Navigation model</p>
+              <p>
+                {workspace.project.project_type === 'change_request_discovery'
+                  ? 'Use the same discovery system in a tighter intake mode focused on clarifying the request, capturing missing business context, and preparing structured development intake content.'
+                  : 'Move between SMEs, sessions, knowledge, outputs, and source materials without forcing a rigid workflow path.'}
+              </p>
+            </div>
+          </Tile>
       )
     case 'smes':
       return (

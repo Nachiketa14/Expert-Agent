@@ -61,7 +61,9 @@ class SessionStore:
                 CREATE TABLE IF NOT EXISTS projects (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL UNIQUE,
+                    project_type TEXT NOT NULL DEFAULT 'full_discovery',
                     description TEXT NOT NULL DEFAULT '',
+                    target_issue_id TEXT NOT NULL DEFAULT '',
                     default_agent TEXT NOT NULL DEFAULT 'Expert Agent',
                     platform_context TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -69,6 +71,16 @@ class SessionStore:
                 )
                 """
             )
+            project_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(projects)").fetchall()
+            }
+            for column_name, sql in {
+                "project_type": "ALTER TABLE projects ADD COLUMN project_type TEXT NOT NULL DEFAULT 'full_discovery'",
+                "target_issue_id": "ALTER TABLE projects ADD COLUMN target_issue_id TEXT NOT NULL DEFAULT ''",
+            }.items():
+                if column_name not in project_columns:
+                    conn.execute(sql)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS project_documents (
@@ -264,7 +276,7 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, name, description, default_agent, platform_context, created_at, updated_at
+                SELECT id, name, project_type, description, target_issue_id, default_agent, platform_context, created_at, updated_at
                 FROM projects
                 ORDER BY updated_at DESC, name ASC
                 """
@@ -652,7 +664,7 @@ class SessionStore:
         with self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT id, name, description, default_agent, platform_context, created_at, updated_at
+                SELECT id, name, project_type, description, target_issue_id, default_agent, platform_context, created_at, updated_at
                 FROM projects
                 WHERE id = ?
                 """,
@@ -664,23 +676,29 @@ class SessionStore:
         self,
         *,
         name: str,
+        project_type: str = "full_discovery",
         description: str = "",
+        target_issue_id: str = "",
         default_agent: str = "Expert Agent",
         platform_context: str = "",
     ) -> dict[str, Any]:
         payload = {
             "name": name.strip(),
+            "project_type": project_type.strip() or "full_discovery",
             "description": description.strip(),
+            "target_issue_id": target_issue_id.strip(),
             "default_agent": default_agent.strip() or "Expert Agent",
             "platform_context": platform_context.strip(),
         }
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO projects (name, description, default_agent, platform_context)
-                VALUES (:name, :description, :default_agent, :platform_context)
+                INSERT INTO projects (name, project_type, description, target_issue_id, default_agent, platform_context)
+                VALUES (:name, :project_type, :description, :target_issue_id, :default_agent, :platform_context)
                 ON CONFLICT(name) DO UPDATE SET
+                    project_type = excluded.project_type,
                     description = excluded.description,
+                    target_issue_id = excluded.target_issue_id,
                     default_agent = excluded.default_agent,
                     platform_context = excluded.platform_context,
                     updated_at = CURRENT_TIMESTAMP
@@ -688,7 +706,7 @@ class SessionStore:
                 payload,
             )
             row = conn.execute(
-                "SELECT id, name, description, default_agent, platform_context, created_at, updated_at FROM projects WHERE name = ?",
+                "SELECT id, name, project_type, description, target_issue_id, default_agent, platform_context, created_at, updated_at FROM projects WHERE name = ?",
                 (payload["name"],),
             ).fetchone()
         return dict(row) if row else payload
@@ -740,7 +758,9 @@ class SessionStore:
         docs = self.list_project_documents(project_id)
         parts = [
             f"Project: {project['name']}",
+            f"Project type: {project.get('project_type', '')}",
             f"Project description: {project.get('description', '')}",
+            f"Target issue ID: {project.get('target_issue_id', '')}",
             f"Assigned agent: {project.get('default_agent', '')}",
             f"Platform context: {project.get('platform_context', '')}",
         ]
@@ -838,7 +858,7 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT p.id, p.name, p.description, p.default_agent, p.platform_context, p.created_at, p.updated_at
+                SELECT p.id, p.name, p.project_type, p.description, p.target_issue_id, p.default_agent, p.platform_context, p.created_at, p.updated_at
                 FROM project_smes ps
                 JOIN projects p ON p.id = ps.project_id
                 WHERE ps.sme_profile_id = ?

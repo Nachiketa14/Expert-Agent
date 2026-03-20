@@ -33,7 +33,9 @@ export async function fetchProjects(): Promise<Project[]> {
 
 export async function saveProject(project: {
   name: string
+  project_type: string
   description: string
+  target_issue_id: string
   default_agent: string
   platform_context: string
 }): Promise<Project> {
