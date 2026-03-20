@@ -13,6 +13,7 @@ from app.agent import ExpertAgent
 from app.artifacts import build_artifact_content
 from app.config import settings
 from app.cpr import run_cpr
+from app.decomposition import build_decomposition_package
 from app.ingestion import AUDIO_EXTENSIONS, extract_upload_text, transcribe_audio_bytes
 from app.retrieval import project_context_manifest, query_project_context
 from app.session_store import SessionStore
@@ -137,6 +138,10 @@ class ArtifactRefreshRequest(BaseModel):
 
 class ArtifactReviewRequest(BaseModel):
     review_status: str
+    refresh_note: str = ""
+
+
+class DecompositionRequest(BaseModel):
     refresh_note: str = ""
 
 
@@ -415,6 +420,55 @@ def review_artifact(artifact_id: int, request: ArtifactReviewRequest) -> dict[st
         refresh_note=request.refresh_note,
     )
     return {"artifact": updated}
+
+
+@app.post("/api/projects/{project_id}/decomposition")
+def generate_decomposition(project_id: int, request: DecompositionRequest) -> dict[str, object]:
+    workspace = session_store.project_workspace(project_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    package = build_decomposition_package(workspace)
+    artifact_titles = {
+        "epics": "Epics and stories",
+        "stories": "User stories",
+        "acceptance_criteria": "Acceptance criteria",
+        "quality_flags": "Requirement quality flags",
+    }
+    existing = {
+        artifact["artifact_type"]: artifact
+        for artifact in workspace["artifacts"]
+        if artifact["artifact_type"] in package
+    }
+
+    results: list[dict[str, object]] = []
+    for artifact_type, content in package.items():
+        if artifact_type in existing:
+            artifact = session_store.update_project_artifact(
+                existing[artifact_type]["id"],
+                content=content,
+                review_status="needs_review",
+                generation_status="current",
+                refresh_note=request.refresh_note or "PM-triggered decomposition update from the current project knowledge model.",
+                mark_generated=True,
+            )
+        else:
+            artifact = session_store.add_project_artifact(
+                project_id=project_id,
+                artifact_type=artifact_type,
+                title=artifact_titles[artifact_type],
+                content=content,
+                review_status="needs_review",
+                generation_status="current",
+                refresh_note=request.refresh_note or "PM-triggered decomposition update from the current project knowledge model.",
+            )
+            artifact = session_store.update_project_artifact(
+                artifact["id"],
+                mark_generated=True,
+            )
+        results.append(artifact)
+
+    return {"artifacts": results}
 
 
 @app.post("/api/extract")

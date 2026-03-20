@@ -212,6 +212,9 @@ export const defaultArtifactSeed = [
   { artifact_type: 'brief', title: 'Product brief draft', content: 'Executive-level summary tied to the current knowledge model.' },
   { artifact_type: 'prd', title: 'PRD draft', content: 'Structured requirements that can evolve as discovery continues.' },
   { artifact_type: 'epics', title: 'Epics and stories', content: 'PM-triggered decomposition view for engineering and QE handoff.' },
+  { artifact_type: 'stories', title: 'User stories', content: 'Structured story draft generated from the current project knowledge model.' },
+  { artifact_type: 'acceptance_criteria', title: 'Acceptance criteria', content: 'Acceptance-ready detail generated from the current project knowledge model.' },
+  { artifact_type: 'quality_flags', title: 'Requirement quality flags', content: 'Known gaps, assumptions, and issues that should be reviewed before testing.' },
 ]
 
 export const defaultDocumentSeed = [

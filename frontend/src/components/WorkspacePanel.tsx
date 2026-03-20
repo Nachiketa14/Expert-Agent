@@ -34,11 +34,13 @@ type WorkspacePanelProps = {
   contextQuery: string
   contextResults: ContextQueryResult[]
   loadingContextQuery: boolean
+  generatingDecomposition: boolean
   onSelectSession: (sessionId: number) => void
   onRefreshArtifact: (artifactId: number) => void
   onReviewArtifact: (artifactId: number, reviewStatus: string) => void
   onChangeContextQuery: (value: string) => void
   onRunContextQuery: () => void
+  onGenerateDecomposition: () => void
 }
 
 function groupKnowledge(entries: KnowledgeEntry[]) {
@@ -77,11 +79,13 @@ export function WorkspacePanel({
   contextQuery,
   contextResults,
   loadingContextQuery,
+  generatingDecomposition,
   onSelectSession,
   onRefreshArtifact,
   onReviewArtifact,
   onChangeContextQuery,
   onRunContextQuery,
+  onGenerateDecomposition,
 }: WorkspacePanelProps) {
   if (loadingWorkspace) {
     return (
@@ -340,6 +344,11 @@ export function WorkspacePanel({
               <h2>PM-controlled artifact generation</h2>
             </div>
             <Document size={20} />
+          </div>
+          <div className="artifact-actions">
+            <Button size="sm" kind="secondary" disabled={generatingDecomposition} onClick={onGenerateDecomposition}>
+              {generatingDecomposition ? 'Generating…' : 'Generate stories and acceptance criteria'}
+            </Button>
           </div>
           <div className="session-grid">
             {workspace.artifacts.map((artifact) => (

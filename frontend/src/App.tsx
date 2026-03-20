@@ -8,6 +8,7 @@ import {
   fetchHealth,
   fetchSessionDetail,
   fetchWorkspace,
+  generateDecomposition,
   queryProjectContext,
   refreshArtifact,
   reviewArtifact,
@@ -47,6 +48,7 @@ export default function App() {
   const [contextQuery, setContextQuery] = useState('')
   const [contextResults, setContextResults] = useState<ContextQueryResult[]>([])
   const [loadingContextQuery, setLoadingContextQuery] = useState(false)
+  const [generatingDecomposition, setGeneratingDecomposition] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerPinned, setDrawerPinned] = useState(false)
   const [activeNav, setActiveNav] = useState<NavKey>('overview')
@@ -283,6 +285,21 @@ export default function App() {
     }
   }
 
+  async function handleGenerateDecomposition() {
+    if (!workspace) return
+    setGeneratingDecomposition(true)
+    try {
+      await generateDecomposition(
+        workspace.project.id,
+        'PM-triggered decomposition package from the current project knowledge model.',
+      )
+      await loadWorkspace(workspace.project.id)
+      setActiveNav('outputs')
+    } finally {
+      setGeneratingDecomposition(false)
+    }
+  }
+
   return (
     <Theme theme="g100">
       <SettingsDrawer
@@ -366,11 +383,13 @@ export default function App() {
             contextQuery={contextQuery}
             contextResults={contextResults}
             loadingContextQuery={loadingContextQuery}
+            generatingDecomposition={generatingDecomposition}
             onSelectSession={(sessionId) => void handleSelectSession(sessionId)}
             onRefreshArtifact={(artifactId) => void handleRefreshArtifact(artifactId)}
             onReviewArtifact={(artifactId, reviewStatus) => void handleReviewArtifact(artifactId, reviewStatus)}
             onChangeContextQuery={setContextQuery}
             onRunContextQuery={() => void handleRunContextQuery()}
+            onGenerateDecomposition={() => void handleGenerateDecomposition()}
           />
         </main>
       </Content>

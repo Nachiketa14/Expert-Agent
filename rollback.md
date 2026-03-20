@@ -91,3 +91,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - phase 10 project scoped retrieval boundary and mcp foundation
 - Commit: `2dcb655`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 14:55
+
+- Title: CPR checkpoint - phase 11 writing and decomposition agent
+- Commit: `ee05646`
+- Notes: Automatic CPR checkpoint.

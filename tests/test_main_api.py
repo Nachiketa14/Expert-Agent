@@ -302,6 +302,46 @@ def test_project_context_query_endpoint(client):
     assert any(result["scope"] == "knowledge" for result in payload["results"])
 
 
+def test_project_decomposition_endpoint_generates_downstream_artifacts(client):
+    project_response = client.post(
+        "/api/projects",
+        json={"name": "Decomposition Project", "description": "Turn discovery into delivery artifacts."},
+    )
+    project_id = project_response.json()["project"]["id"]
+    client.post(
+        "/api/knowledge",
+        json={
+            "project_id": project_id,
+            "entry_type": "workflow",
+            "title": "Approval workflow",
+            "content": "Supervisors review requests before approval.",
+        },
+    )
+    client.post(
+        "/api/knowledge",
+        json={
+            "project_id": project_id,
+            "entry_type": "constraint",
+            "title": "Floor timing",
+            "content": "No interruptions during live rounds.",
+        },
+    )
+
+    response = client.post(
+        f"/api/projects/{project_id}/decomposition",
+        json={"refresh_note": "PM requested downstream planning outputs."},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()["artifacts"]
+    artifact_types = {artifact["artifact_type"] for artifact in payload}
+    assert {"epics", "stories", "acceptance_criteria", "quality_flags"} <= artifact_types
+
+    workspace = client.get(f"/api/projects/{project_id}/workspace").json()
+    stored_types = {artifact["artifact_type"] for artifact in workspace["artifacts"]}
+    assert {"epics", "stories", "acceptance_criteria", "quality_flags"} <= stored_types
+
+
 def test_upsert_sme_requires_name_and_phone(client):
     assert client.post("/api/smes", json={"name": "", "whatsapp_phone": "x"}).status_code == 400
     assert client.post("/api/smes", json={"name": "Test", "whatsapp_phone": ""}).status_code == 400

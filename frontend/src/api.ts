@@ -161,3 +161,12 @@ export async function queryProjectContext(
     body: JSON.stringify({ query, scopes, limit }),
   })
 }
+
+export async function generateDecomposition(projectId: number, refreshNote = ''): Promise<Artifact[]> {
+  const payload = await getJson<{ artifacts: Artifact[] }>(`/api/projects/${projectId}/decomposition`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_note: refreshNote }),
+  })
+  return payload.artifacts
+}
