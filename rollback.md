@@ -109,3 +109,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - phase 12 testing agent and qe traceability layer
 - Commit: `3f8734a`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 15:38
+
+- Title: CPR checkpoint - global and repo codex standards setup
+- Commit: `2612ac8`
+- Notes: Automatic CPR checkpoint.
