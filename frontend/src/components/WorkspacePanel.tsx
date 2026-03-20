@@ -1,4 +1,5 @@
 import {
+  Button,
   InlineLoading,
   StructuredListBody,
   StructuredListCell,
@@ -19,7 +20,11 @@ type WorkspacePanelProps = {
   selectedSessionId: number | null
   selectedSessionDetail: DiscoverySessionDetail | null
   loadingSessionDetail: boolean
+  refreshingArtifactId: number | null
+  reviewingArtifactId: number | null
   onSelectSession: (sessionId: number) => void
+  onRefreshArtifact: (artifactId: number) => void
+  onReviewArtifact: (artifactId: number, reviewStatus: string) => void
 }
 
 function groupKnowledge(entries: KnowledgeEntry[]) {
@@ -39,6 +44,12 @@ function reviewTagType(status?: string) {
   return 'cool-gray'
 }
 
+function artifactStatusTagType(status?: string) {
+  if (status === 'current') return 'green'
+  if (status === 'refreshing') return 'blue'
+  return 'warm-gray'
+}
+
 export function WorkspacePanel({
   activeNav,
   workspace,
@@ -47,7 +58,11 @@ export function WorkspacePanel({
   selectedSessionId,
   selectedSessionDetail,
   loadingSessionDetail,
+  refreshingArtifactId,
+  reviewingArtifactId,
   onSelectSession,
+  onRefreshArtifact,
+  onReviewArtifact,
 }: WorkspacePanelProps) {
   if (loadingWorkspace) {
     return (
@@ -277,7 +292,43 @@ export function WorkspacePanel({
                   <strong>{artifact.title}</strong>
                   <Tag type="teal">{sentenceCase(artifact.artifact_type)}</Tag>
                 </div>
+                <div className="knowledge-entry__meta">
+                  <Tag type={reviewTagType(artifact.review_status)}>{sentenceCase(artifact.review_status ?? 'draft')}</Tag>
+                  <Tag type={artifactStatusTagType(artifact.generation_status)}>{sentenceCase(artifact.generation_status ?? 'stale')}</Tag>
+                </div>
                 <p>{artifact.content || 'This artifact is ready to be refreshed from the latest knowledge model.'}</p>
+                {artifact.refresh_note ? <p className="panel-note">{artifact.refresh_note}</p> : null}
+                {artifact.last_generated_at ? (
+                  <p className="panel-note">Last updated: {artifact.last_generated_at}</p>
+                ) : (
+                  <p className="panel-note">This output has not been generated from the current knowledge model yet.</p>
+                )}
+                <div className="artifact-actions">
+                  <Button
+                    size="sm"
+                    kind="primary"
+                    disabled={refreshingArtifactId === artifact.id}
+                    onClick={() => onRefreshArtifact(artifact.id)}
+                  >
+                    {refreshingArtifactId === artifact.id ? 'Refreshing…' : 'Update artifact'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    kind="tertiary"
+                    disabled={reviewingArtifactId === artifact.id}
+                    onClick={() => onReviewArtifact(artifact.id, 'confirmed')}
+                  >
+                    Confirm
+                  </Button>
+                  <Button
+                    size="sm"
+                    kind="ghost"
+                    disabled={reviewingArtifactId === artifact.id}
+                    onClick={() => onReviewArtifact(artifact.id, 'needs_review')}
+                  >
+                    Needs review
+                  </Button>
+                </div>
               </div>
             ))}
           </div>

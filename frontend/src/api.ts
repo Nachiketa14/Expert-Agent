@@ -4,6 +4,7 @@ import {
   defaultKnowledgeSeed,
   defaultProjectSeed,
   defaultSessionSeed,
+  type Artifact,
   type ConfigResponse,
   type DiscoverySessionDetail,
   type HealthResponse,
@@ -127,4 +128,22 @@ export async function testTwilioConnection(accountSid: string, authToken: string
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ account_sid: accountSid, auth_token: authToken }),
   })
+}
+
+export async function refreshArtifact(artifactId: number, refreshNote = ''): Promise<Artifact> {
+  const payload = await getJson<{ artifact: Artifact }>(`/api/artifacts/${artifactId}/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_note: refreshNote }),
+  })
+  return payload.artifact
+}
+
+export async function reviewArtifact(artifactId: number, reviewStatus: string, refreshNote = ''): Promise<Artifact> {
+  const payload = await getJson<{ artifact: Artifact }>(`/api/artifacts/${artifactId}/review`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ review_status: reviewStatus, refresh_note: refreshNote }),
+  })
+  return payload.artifact
 }

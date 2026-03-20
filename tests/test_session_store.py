@@ -172,6 +172,38 @@ def test_project_type_and_target_issue_are_persisted(tmp_path):
     assert loaded["target_issue_id"] == "JIRA-123"
 
 
+def test_project_artifact_refresh_and_review_fields_are_persisted(tmp_path):
+    store = SessionStore(tmp_path / "sessions.db")
+    project = store.upsert_project(name="Artifact Controls")
+    artifact = store.add_project_artifact(
+        project_id=project["id"],
+        artifact_type="brief",
+        title="Brief draft",
+        content="Initial content",
+    )
+
+    refreshed = store.update_project_artifact(
+        artifact["id"],
+        content="Updated from current knowledge model",
+        review_status="needs_review",
+        generation_status="current",
+        refresh_note="PM-triggered refresh",
+        mark_generated=True,
+    )
+    reviewed = store.update_project_artifact(
+        artifact["id"],
+        review_status="confirmed",
+        refresh_note="PM confirmed this output",
+    )
+
+    assert refreshed is not None
+    assert refreshed["generation_status"] == "current"
+    assert refreshed["last_generated_at"] is not None
+    assert reviewed is not None
+    assert reviewed["review_status"] == "confirmed"
+    assert reviewed["refresh_note"] == "PM confirmed this output"
+
+
 def test_get_discovery_session_detail_includes_messages(tmp_path):
     store = SessionStore(tmp_path / "sessions.db")
     project = store.upsert_project(name="Session Detail Project")

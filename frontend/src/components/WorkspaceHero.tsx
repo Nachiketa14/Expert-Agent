@@ -1,7 +1,13 @@
 import { Button } from '@carbon/react'
 import { ChatLaunch, Document, IbmWatsonxAssistant } from '@carbon/icons-react'
 
-export function WorkspaceHero() {
+type WorkspaceHeroProps = {
+  onContinueDiscovery?: () => void
+  onUpdateArtifacts?: () => void
+  onReviewSessions?: () => void
+}
+
+export function WorkspaceHero({ onContinueDiscovery, onUpdateArtifacts, onReviewSessions }: WorkspaceHeroProps) {
   return (
     <section className="workspace-hero">
       <p className="eyebrow">Structured but flexible discovery</p>
@@ -11,9 +17,9 @@ export function WorkspaceHero() {
         persistent project knowledge, and outputs tied back to the current state of the knowledge model.
       </p>
       <div className="hero-actions">
-        <Button renderIcon={ChatLaunch}>Continue Discovery</Button>
-        <Button kind="tertiary" renderIcon={Document}>Update Artifacts</Button>
-        <Button kind="ghost" renderIcon={IbmWatsonxAssistant}>Review Sessions</Button>
+        <Button renderIcon={ChatLaunch} onClick={onContinueDiscovery}>Continue Discovery</Button>
+        <Button kind="tertiary" renderIcon={Document} onClick={onUpdateArtifacts}>Update Artifacts</Button>
+        <Button kind="ghost" renderIcon={IbmWatsonxAssistant} onClick={onReviewSessions}>Review Sessions</Button>
       </div>
     </section>
   )

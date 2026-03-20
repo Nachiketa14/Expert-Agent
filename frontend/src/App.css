@@ -226,6 +226,13 @@
   margin-top: 0.35rem;
 }
 
+.artifact-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
+}
+
 .settings-hotspot {
   position: fixed;
   top: 0;

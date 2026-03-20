@@ -188,12 +188,28 @@ class SessionStore:
                     artifact_type TEXT NOT NULL DEFAULT 'brief',
                     title TEXT NOT NULL,
                     content TEXT NOT NULL DEFAULT '',
+                    review_status TEXT NOT NULL DEFAULT 'draft',
+                    generation_status TEXT NOT NULL DEFAULT 'stale',
+                    refresh_note TEXT NOT NULL DEFAULT '',
+                    last_generated_at TEXT,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(project_id) REFERENCES projects(id)
                 )
                 """
                 )
+            artifact_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(project_artifacts)").fetchall()
+            }
+            for column_name, sql in {
+                "review_status": "ALTER TABLE project_artifacts ADD COLUMN review_status TEXT NOT NULL DEFAULT 'draft'",
+                "generation_status": "ALTER TABLE project_artifacts ADD COLUMN generation_status TEXT NOT NULL DEFAULT 'stale'",
+                "refresh_note": "ALTER TABLE project_artifacts ADD COLUMN refresh_note TEXT NOT NULL DEFAULT ''",
+                "last_generated_at": "ALTER TABLE project_artifacts ADD COLUMN last_generated_at TEXT",
+            }.items():
+                if column_name not in artifact_columns:
+                    conn.execute(sql)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS sme_profiles (
@@ -628,7 +644,8 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, project_id, artifact_type, title, content, created_at, updated_at
+                SELECT id, project_id, artifact_type, title, content, review_status, generation_status,
+                       refresh_note, last_generated_at, created_at, updated_at
                 FROM project_artifacts
                 WHERE project_id = ?
                 ORDER BY updated_at DESC, title ASC
@@ -644,23 +661,104 @@ class SessionStore:
         artifact_type: str,
         title: str,
         content: str = "",
+        review_status: str = "draft",
+        generation_status: str = "stale",
+        refresh_note: str = "",
     ) -> dict[str, Any]:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO project_artifacts (project_id, artifact_type, title, content)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO project_artifacts (
+                    project_id, artifact_type, title, content, review_status, generation_status, refresh_note
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (project_id, artifact_type.strip() or "brief", title.strip(), content.strip()),
+                (
+                    project_id,
+                    artifact_type.strip() or "brief",
+                    title.strip(),
+                    content.strip(),
+                    review_status.strip() or "draft",
+                    generation_status.strip() or "stale",
+                    refresh_note.strip(),
+                ),
             )
             row = conn.execute(
                 """
-                SELECT id, project_id, artifact_type, title, content, created_at, updated_at
+                SELECT id, project_id, artifact_type, title, content, review_status, generation_status,
+                       refresh_note, last_generated_at, created_at, updated_at
                 FROM project_artifacts
                 WHERE id = last_insert_rowid()
                 """
             ).fetchone()
         return dict(row) if row else {}
+
+    def get_project_artifact(self, artifact_id: int) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, project_id, artifact_type, title, content, review_status, generation_status,
+                       refresh_note, last_generated_at, created_at, updated_at
+                FROM project_artifacts
+                WHERE id = ?
+                """,
+                (artifact_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_project_artifact(
+        self,
+        artifact_id: int,
+        *,
+        content: Optional[str] = None,
+        review_status: Optional[str] = None,
+        generation_status: Optional[str] = None,
+        refresh_note: Optional[str] = None,
+        mark_generated: bool = False,
+    ) -> Optional[dict[str, Any]]:
+        updates: list[str] = []
+        params: list[Any] = []
+
+        if content is not None:
+            updates.append("content = ?")
+            params.append(content.strip())
+        if review_status is not None:
+            updates.append("review_status = ?")
+            params.append(review_status.strip() or "draft")
+        if generation_status is not None:
+            updates.append("generation_status = ?")
+            params.append(generation_status.strip() or "stale")
+        if refresh_note is not None:
+            updates.append("refresh_note = ?")
+            params.append(refresh_note.strip())
+        if mark_generated:
+            updates.append("last_generated_at = CURRENT_TIMESTAMP")
+
+        if not updates:
+            return self.get_project_artifact(artifact_id)
+
+        updates.append("updated_at = CURRENT_TIMESTAMP")
+        params.append(artifact_id)
+
+        with self._connect() as conn:
+            conn.execute(
+                f"""
+                UPDATE project_artifacts
+                SET {", ".join(updates)}
+                WHERE id = ?
+                """,
+                params,
+            )
+            row = conn.execute(
+                """
+                SELECT id, project_id, artifact_type, title, content, review_status, generation_status,
+                       refresh_note, last_generated_at, created_at, updated_at
+                FROM project_artifacts
+                WHERE id = ?
+                """,
+                (artifact_id,),
+            ).fetchone()
+        return dict(row) if row else None
 
     def project_workspace(self, project_id: int) -> Optional[dict[str, Any]]:
         project = self.get_project(project_id)

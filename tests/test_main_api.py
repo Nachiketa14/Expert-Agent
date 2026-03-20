@@ -227,6 +227,47 @@ def test_add_knowledge_entry_with_review_status_and_provenance(client):
     assert workspace["knowledge"][0]["source_document_title"] == "Report sample"
 
 
+def test_artifact_refresh_and_review_endpoints(client):
+    project_response = client.post(
+        "/api/projects",
+        json={"name": "Artifact Workflow Project", "description": "Refresh outputs from current knowledge."},
+    )
+    project_id = project_response.json()["project"]["id"]
+    client.post(
+        "/api/knowledge",
+        json={
+            "project_id": project_id,
+            "entry_type": "workflow",
+            "title": "Current workflow",
+            "content": "Operators review alerts before approval.",
+        },
+    )
+    artifact_response = client.post(
+        "/api/artifacts",
+        json={"project_id": project_id, "artifact_type": "brief", "title": "Product brief draft"},
+    )
+    artifact_id = artifact_response.json()["artifact"]["id"]
+
+    refreshed = client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        json={"refresh_note": "PM requested an updated brief."},
+    )
+    assert refreshed.status_code == 200
+    refreshed_artifact = refreshed.json()["artifact"]
+    assert refreshed_artifact["generation_status"] == "current"
+    assert refreshed_artifact["review_status"] == "needs_review"
+    assert "Current workflow" in refreshed_artifact["content"]
+
+    reviewed = client.post(
+        f"/api/artifacts/{artifact_id}/review",
+        json={"review_status": "confirmed", "refresh_note": "Ready for stakeholder circulation."},
+    )
+    assert reviewed.status_code == 200
+    reviewed_artifact = reviewed.json()["artifact"]
+    assert reviewed_artifact["review_status"] == "confirmed"
+    assert reviewed_artifact["refresh_note"] == "Ready for stakeholder circulation."
+
+
 def test_upsert_sme_requires_name_and_phone(client):
     assert client.post("/api/smes", json={"name": "", "whatsapp_phone": "x"}).status_code == 400
     assert client.post("/api/smes", json={"name": "Test", "whatsapp_phone": ""}).status_code == 400

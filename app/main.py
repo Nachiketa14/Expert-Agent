@@ -10,6 +10,7 @@ from openai import OpenAI
 from pydantic import BaseModel, Field
 
 from app.agent import ExpertAgent
+from app.artifacts import build_artifact_content
 from app.config import settings
 from app.cpr import run_cpr
 from app.ingestion import AUDIO_EXTENSIONS, extract_upload_text, transcribe_audio_bytes
@@ -124,6 +125,18 @@ class ArtifactRequest(BaseModel):
     artifact_type: str
     title: str
     content: str = ""
+    review_status: str = "draft"
+    generation_status: str = "stale"
+    refresh_note: str = ""
+
+
+class ArtifactRefreshRequest(BaseModel):
+    refresh_note: str = ""
+
+
+class ArtifactReviewRequest(BaseModel):
+    review_status: str
+    refresh_note: str = ""
 
 
 class CPRRequest(BaseModel):
@@ -336,6 +349,42 @@ def add_artifact(request: ArtifactRequest) -> dict[str, object]:
         raise HTTPException(status_code=400, detail="Artifact title is required.")
     artifact = session_store.add_project_artifact(**request.model_dump())
     return {"artifact": artifact}
+
+
+@app.post("/api/artifacts/{artifact_id}/refresh")
+def refresh_artifact(artifact_id: int, request: ArtifactRefreshRequest) -> dict[str, object]:
+    artifact = session_store.get_project_artifact(artifact_id)
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Artifact not found.")
+
+    workspace = session_store.project_workspace(artifact["project_id"])
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    content = build_artifact_content(workspace, artifact["artifact_type"])
+    updated = session_store.update_project_artifact(
+        artifact_id,
+        content=content,
+        review_status="needs_review",
+        generation_status="current",
+        refresh_note=request.refresh_note,
+        mark_generated=True,
+    )
+    return {"artifact": updated}
+
+
+@app.post("/api/artifacts/{artifact_id}/review")
+def review_artifact(artifact_id: int, request: ArtifactReviewRequest) -> dict[str, object]:
+    artifact = session_store.get_project_artifact(artifact_id)
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Artifact not found.")
+
+    updated = session_store.update_project_artifact(
+        artifact_id,
+        review_status=request.review_status,
+        refresh_note=request.refresh_note,
+    )
+    return {"artifact": updated}
 
 
 @app.post("/api/extract")

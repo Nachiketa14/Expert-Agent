@@ -8,6 +8,15 @@ export type ConfigResponse = {
     source_types: string[]
     templates: string[]
   }
+  runtime: {
+    frontend_mode: string
+    frontend_available: boolean
+    server_credentials: {
+      openai: boolean
+      twilio: boolean
+    }
+    whatsapp_history_limit: number
+  }
 }
 
 export type Project = {
@@ -81,6 +90,10 @@ export type Artifact = {
   artifact_type: string
   title: string
   content: string
+  review_status?: string
+  generation_status?: string
+  refresh_note?: string
+  last_generated_at?: string | null
 }
 
 export type SourceDocument = {

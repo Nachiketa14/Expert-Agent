@@ -8,6 +8,8 @@ import {
   fetchHealth,
   fetchSessionDetail,
   fetchWorkspace,
+  refreshArtifact,
+  reviewArtifact,
   saveProject,
   testOpenAiKey,
   testTwilioConnection,
@@ -31,6 +33,8 @@ export default function App() {
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null)
   const [selectedSessionDetail, setSelectedSessionDetail] = useState<DiscoverySessionDetail | null>(null)
   const [loadingSessionDetail, setLoadingSessionDetail] = useState(false)
+  const [refreshingArtifactId, setRefreshingArtifactId] = useState<number | null>(null)
+  const [reviewingArtifactId, setReviewingArtifactId] = useState<number | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerPinned, setDrawerPinned] = useState(false)
   const [activeNav, setActiveNav] = useState<NavKey>('overview')
@@ -226,6 +230,34 @@ export default function App() {
     await loadWorkspace(project.id)
   }
 
+  async function handleRefreshArtifact(artifactId: number) {
+    if (!workspace) return
+    setRefreshingArtifactId(artifactId)
+    try {
+      await refreshArtifact(artifactId, 'PM-triggered update from the current project knowledge model.')
+      await loadWorkspace(workspace.project.id)
+    } finally {
+      setRefreshingArtifactId(null)
+    }
+  }
+
+  async function handleReviewArtifact(artifactId: number, reviewStatus: string) {
+    if (!workspace) return
+    setReviewingArtifactId(artifactId)
+    try {
+      await reviewArtifact(
+        artifactId,
+        reviewStatus,
+        reviewStatus === 'confirmed'
+          ? 'PM confirmed this output after review.'
+          : 'PM marked this output for additional review.',
+      )
+      await loadWorkspace(workspace.project.id)
+    } finally {
+      setReviewingArtifactId(null)
+    }
+  }
+
   return (
     <Theme theme="g100">
       <SettingsDrawer
@@ -285,7 +317,17 @@ export default function App() {
         />
 
         <main className="workspace-main">
-          <WorkspaceHero />
+          <WorkspaceHero
+            onContinueDiscovery={() => setActiveNav('sessions')}
+            onUpdateArtifacts={() => {
+              setActiveNav('outputs')
+              const firstArtifact = workspace?.artifacts[0]
+              if (firstArtifact) {
+                void handleRefreshArtifact(firstArtifact.id)
+              }
+            }}
+            onReviewSessions={() => setActiveNav('sessions')}
+          />
           <WorkspacePanel
             activeNav={activeNav}
             workspace={workspace}
@@ -294,7 +336,11 @@ export default function App() {
             selectedSessionId={selectedSessionId}
             selectedSessionDetail={selectedSessionDetail}
             loadingSessionDetail={loadingSessionDetail}
+            refreshingArtifactId={refreshingArtifactId}
+            reviewingArtifactId={reviewingArtifactId}
             onSelectSession={(sessionId) => void handleSelectSession(sessionId)}
+            onRefreshArtifact={(artifactId) => void handleRefreshArtifact(artifactId)}
+            onReviewArtifact={(artifactId, reviewStatus) => void handleReviewArtifact(artifactId, reviewStatus)}
           />
         </main>
       </Content>
