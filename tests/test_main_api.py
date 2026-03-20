@@ -258,6 +258,315 @@ def test_artifact_refresh_and_review_endpoints(client):
     assert refreshed_artifact["review_status"] == "needs_review"
     assert "Current workflow" in refreshed_artifact["content"]
 
+
+def test_seeded_end_to_end_project_workflow(client):
+    project_response = client.post(
+        "/api/projects",
+        json={
+            "name": "Pilot Regression Project",
+            "project_type": "full_discovery",
+            "description": "Validate an end-to-end discovery and delivery workflow.",
+        },
+    )
+    assert project_response.status_code == 200
+    project_id = project_response.json()["project"]["id"]
+
+    ops_sme = client.post(
+        "/api/smes",
+        json={
+            "name": "Taylor Cage Ops",
+            "whatsapp_phone": "whatsapp:+15551110100",
+            "role_mode": "cage_operations",
+            "title": "Cage Operations Lead",
+            "expertise": "cashier workflow, approvals, and exception handling",
+        },
+    )
+    analytics_sme = client.post(
+        "/api/smes",
+        json={
+            "name": "Jordan Analytics",
+            "whatsapp_phone": "whatsapp:+15551110101",
+            "role_mode": "analytics",
+            "title": "Analytics Manager",
+            "expertise": "alerting thresholds, reporting latency, and operational dashboards",
+        },
+    )
+    ops_sme_id = ops_sme.json()["profile"]["id"]
+    analytics_sme_id = analytics_sme.json()["profile"]["id"]
+
+    client.post(f"/api/projects/{project_id}/smes", json={"sme_profile_id": ops_sme_id, "scope": "cage workflow"})
+    client.post(f"/api/projects/{project_id}/smes", json={"sme_profile_id": analytics_sme_id, "scope": "reporting and alerts"})
+
+    async_session = client.post(
+        "/api/sessions",
+        json={
+            "project_id": project_id,
+            "sme_profile_id": ops_sme_id,
+            "title": "Async cage intake",
+            "interaction_mode": "async",
+            "status": "paused",
+            "topic": "cashier alert handling",
+        },
+    )
+    facilitated_session = client.post(
+        "/api/sessions",
+        json={
+            "project_id": project_id,
+            "sme_profile_id": analytics_sme_id,
+            "title": "Facilitated analytics review",
+            "interaction_mode": "facilitated",
+            "status": "submitted",
+            "topic": "alert thresholds",
+        },
+    )
+    async_session_id = async_session.json()["session"]["id"]
+    facilitated_session_id = facilitated_session.json()["session"]["id"]
+    main.session_store.add_session_message(async_session_id, "user", "Cashiers need clear alert visibility before approval.")
+    main.session_store.add_session_message(facilitated_session_id, "user", "Analytics wants threshold exceptions logged for review.")
+
+    document_response = client.post(
+        f"/api/projects/{project_id}/documents",
+        json={
+            "title": "Cage SOP",
+            "source_type": "sop",
+            "content": "Cashiers must review exception alerts before final approval.",
+        },
+    )
+    document_id = document_response.json()["document"]["id"]
+
+    knowledge_payloads = [
+        {
+            "entry_type": "workflow",
+            "title": "Cashier alert review",
+            "content": "Cashiers review exception alerts before approving the transaction.",
+            "source_session_id": async_session_id,
+            "source_document_id": document_id,
+            "source_sme_profile_id": ops_sme_id,
+        },
+        {
+            "entry_type": "business_rule",
+            "title": "Threshold exception logging",
+            "content": "Every threshold override must be logged with approver identity and timestamp.",
+            "source_session_id": facilitated_session_id,
+            "source_sme_profile_id": analytics_sme_id,
+        },
+        {
+            "entry_type": "constraint",
+            "title": "Approval timing",
+            "content": "Alert review cannot materially delay cashier throughput during peak periods.",
+            "source_document_id": document_id,
+        },
+        {
+            "entry_type": "dependency",
+            "title": "Reporting integration",
+            "content": "The workflow depends on nightly reporting and alert summaries.",
+            "source_session_id": facilitated_session_id,
+        },
+    ]
+    for payload in knowledge_payloads:
+        response = client.post("/api/knowledge", json={"project_id": project_id, **payload})
+        assert response.status_code == 200
+
+    brief_artifact = client.post(
+        "/api/artifacts",
+        json={"project_id": project_id, "artifact_type": "brief", "title": "Pilot brief"},
+    )
+    prd_artifact = client.post(
+        "/api/artifacts",
+        json={"project_id": project_id, "artifact_type": "prd", "title": "Pilot PRD"},
+    )
+    brief_id = brief_artifact.json()["artifact"]["id"]
+    prd_id = prd_artifact.json()["artifact"]["id"]
+
+    refreshed_brief = client.post(
+        f"/api/artifacts/{brief_id}/refresh",
+        json={"refresh_note": "Pilot refresh"},
+    )
+    refreshed_prd = client.post(
+        f"/api/artifacts/{prd_id}/refresh",
+        json={"refresh_note": "Pilot refresh"},
+    )
+    assert refreshed_brief.status_code == 200
+    assert refreshed_prd.status_code == 200
+
+    decomposition = client.post(
+        f"/api/projects/{project_id}/decomposition",
+        json={"refresh_note": "Pilot decomposition"},
+    )
+    testing_package = client.post(
+        f"/api/projects/{project_id}/testing-package",
+        json={"refresh_note": "Pilot testing package"},
+    )
+    assert decomposition.status_code == 200
+    assert testing_package.status_code == 200
+
+    workspace = client.get(f"/api/projects/{project_id}/workspace")
+    assert workspace.status_code == 200
+    payload = workspace.json()
+
+    assert payload["project"]["name"] == "Pilot Regression Project"
+    assert len(payload["smes"]) == 2
+    assert {session["interaction_mode"] for session in payload["sessions"]} == {"async", "facilitated"}
+    assert {document["title"] for document in payload["documents"]} == {"Cage SOP"}
+    assert len(payload["knowledge"]) >= 4
+    artifact_types = {artifact["artifact_type"] for artifact in payload["artifacts"]}
+    assert {"brief", "prd", "epics", "stories", "acceptance_criteria", "quality_flags"} <= artifact_types
+    assert {"test_scenarios", "test_cases", "traceability_matrix", "test_gaps"} <= artifact_types
+
+
+def test_confluence_structural_fixture_workflow(client):
+    project_response = client.post(
+        "/api/projects",
+        json={
+            "name": "Confluence Fixture Project",
+            "description": "Validate Confluence source and output structural readiness.",
+        },
+    )
+    project_id = project_response.json()["project"]["id"]
+
+    confluence_url = "https://example.atlassian.net/wiki/spaces/PM/pages/123456/Pilot+Discovery+Source"
+    source_response = client.post(
+        f"/api/projects/{project_id}/documents",
+        json={
+            "title": "Confluence source page",
+            "source_type": "confluence_page",
+            "content": f"Confluence page URL: {confluence_url}\nSection: Current workflow\nSection: Business rules",
+        },
+    )
+    document_id = source_response.json()["document"]["id"]
+
+    knowledge_entries = [
+        {
+            "entry_type": "workflow",
+            "title": "Customer enrollment workflow",
+            "content": "Operators enroll the player before enabling the feature.",
+        },
+        {
+            "entry_type": "business_rule",
+            "title": "Eligibility rule",
+            "content": "Only enrolled players with active status can proceed.",
+        },
+        {
+            "entry_type": "constraint",
+            "title": "Table-side timing",
+            "content": "The interaction must not interrupt normal table pace.",
+        },
+    ]
+    for entry in knowledge_entries:
+        response = client.post(
+            "/api/knowledge",
+            json={
+                "project_id": project_id,
+                "source_document_id": document_id,
+                "review_status": "confirmed",
+                **entry,
+            },
+        )
+        assert response.status_code == 200
+
+    prd_artifact = client.post(
+        "/api/artifacts",
+        json={"project_id": project_id, "artifact_type": "prd", "title": "Confluence-ready PRD"},
+    )
+    artifact_id = prd_artifact.json()["artifact"]["id"]
+    refreshed = client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        json={"refresh_note": "Validate Confluence structure"},
+    )
+    assert refreshed.status_code == 200
+    content = refreshed.json()["artifact"]["content"]
+
+    assert "Confluence-ready PRD" not in content
+    assert "# Confluence Fixture Project PRD Draft" in content
+    assert "## Scope statement" in content
+    assert "## Workflows" in content
+    assert "## Business rules" in content
+    assert "## Constraints and assumptions" in content
+    assert "Customer enrollment workflow" in content
+    assert "Eligibility rule" in content
+
+    workspace = client.get(f"/api/projects/{project_id}/workspace").json()
+    source_document = workspace["documents"][0]
+    assert source_document["source_type"] == "confluence_page"
+    assert confluence_url in source_document["content"]
+    assert any(entry["source_document_title"] == "Confluence source page" for entry in workspace["knowledge"])
+
+
+def test_jira_structural_fixture_workflow(client):
+    project_response = client.post(
+        "/api/projects",
+        json={
+            "name": "Jira Fixture Project",
+            "project_type": "change_request_discovery",
+            "description": "Clarify a small customer request for Jira intake.",
+            "target_issue_id": "ABC-123",
+        },
+    )
+    project_id = project_response.json()["project"]["id"]
+
+    entries = [
+        {
+            "entry_type": "business_objective",
+            "title": "Reduce operator rework",
+            "content": "Support and customer success want a cleaner intake for a small feature request.",
+        },
+        {
+            "entry_type": "workflow",
+            "title": "Change request intake",
+            "content": "Support captures the raw request and PM confirms business intent with the operator.",
+        },
+        {
+            "entry_type": "constraint",
+            "title": "Existing issue alignment",
+            "content": "The output must fit the existing Jira issue without losing business context.",
+        },
+        {
+            "entry_type": "dependency",
+            "title": "Customer confirmation",
+            "content": "Acceptance criteria depend on clarifying the expected operator workflow.",
+        },
+        {
+            "entry_type": "open_question",
+            "title": "Exception path",
+            "content": "Need to confirm what happens when the operator skips required context fields.",
+        },
+    ]
+    for entry in entries:
+        response = client.post("/api/knowledge", json={"project_id": project_id, **entry})
+        assert response.status_code == 200
+
+    artifact_response = client.post(
+        "/api/artifacts",
+        json={"project_id": project_id, "artifact_type": "brief", "title": "Change request brief"},
+    )
+    artifact_id = artifact_response.json()["artifact"]["id"]
+    refreshed = client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        json={"refresh_note": "Validate Jira intake structure"},
+    )
+    assert refreshed.status_code == 200
+    brief_content = refreshed.json()["artifact"]["content"]
+    assert "Project type: change request discovery" in brief_content
+    assert "Reduce operator rework" in brief_content or "Change request intake" in brief_content
+
+    decomposition = client.post(
+        f"/api/projects/{project_id}/decomposition",
+        json={"refresh_note": "Jira fixture decomposition"},
+    )
+    assert decomposition.status_code == 200
+    artifacts = {artifact["artifact_type"]: artifact["content"] for artifact in decomposition.json()["artifacts"]}
+
+    assert "# Jira Fixture Project User Stories" in artifacts["stories"]
+    assert "as a business user, i want change request intake" in artifacts["stories"].lower()
+    assert "# Jira Fixture Project Acceptance Criteria" in artifacts["acceptance_criteria"]
+    assert "The system supports change request intake." in artifacts["acceptance_criteria"]
+    assert "Existing issue alignment" in artifacts["acceptance_criteria"]
+    assert "# Jira Fixture Project Requirement Quality Flags" in artifacts["quality_flags"]
+    assert "Exception path" in artifacts["quality_flags"]
+
+    workspace = client.get(f"/api/projects/{project_id}/workspace").json()
+    assert workspace["project"]["target_issue_id"] == "ABC-123"
+
     reviewed = client.post(
         f"/api/artifacts/{artifact_id}/review",
         json={"review_status": "confirmed", "refresh_note": "Ready for stakeholder circulation."},

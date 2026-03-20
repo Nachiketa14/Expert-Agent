@@ -115,3 +115,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - global and repo codex standards setup
 - Commit: `2612ac8`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 15:58
+
+- Title: CPR checkpoint - pilot automation tests and docs
+- Commit: `9de2549`
+- Notes: Automatic CPR checkpoint.
