@@ -204,6 +204,36 @@ def test_project_artifact_refresh_and_review_fields_are_persisted(tmp_path):
     assert reviewed["refresh_note"] == "PM confirmed this output"
 
 
+def test_artifact_review_feedback_is_persisted(tmp_path):
+    store = SessionStore(tmp_path / "sessions.db")
+    project = store.upsert_project(name="Rubric Review Project")
+    artifact = store.add_project_artifact(
+        project_id=project["id"],
+        artifact_type="prd",
+        title="PRD draft",
+    )
+
+    feedback = store.upsert_artifact_review_feedback(
+        artifact["id"],
+        reviewer_name="Carolyn",
+        business_clarity=4,
+        completeness=3,
+        granularity=4,
+        ambiguity=2,
+        traceability=4,
+        delivery_usefulness=4,
+        qe_automation_readiness=3,
+        notes="Needs sharper business rules and clearer acceptance detail.",
+    )
+
+    assert feedback is not None
+    assert feedback["reviewer_name"] == "Carolyn"
+    loaded = store.get_artifact_review_feedback(artifact["id"])
+    assert loaded is not None
+    assert loaded["ambiguity"] == 2
+    assert "business rules" in loaded["notes"]
+
+
 def test_get_discovery_session_detail_includes_messages(tmp_path):
     store = SessionStore(tmp_path / "sessions.db")
     project = store.upsert_project(name="Session Detail Project")

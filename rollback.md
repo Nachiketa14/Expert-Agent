@@ -97,3 +97,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - phase 11 writing and decomposition agent
 - Commit: `ee05646`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 15:18
+
+- Title: CPR checkpoint - artifact review rubric integrated into outputs workspace
+- Commit: `8b285a0`
+- Notes: Automatic CPR checkpoint.

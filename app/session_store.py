@@ -212,6 +212,25 @@ class SessionStore:
                     conn.execute(sql)
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS artifact_review_feedback (
+                    artifact_id INTEGER PRIMARY KEY,
+                    reviewer_name TEXT NOT NULL DEFAULT '',
+                    business_clarity INTEGER NOT NULL DEFAULT 0,
+                    completeness INTEGER NOT NULL DEFAULT 0,
+                    granularity INTEGER NOT NULL DEFAULT 0,
+                    ambiguity INTEGER NOT NULL DEFAULT 0,
+                    traceability INTEGER NOT NULL DEFAULT 0,
+                    delivery_usefulness INTEGER NOT NULL DEFAULT 0,
+                    qe_automation_readiness INTEGER NOT NULL DEFAULT 0,
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(artifact_id) REFERENCES project_artifacts(id)
+                )
+                """
+            )
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS sme_profiles (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL,
@@ -701,6 +720,77 @@ class SessionStore:
                        refresh_note, last_generated_at, created_at, updated_at
                 FROM project_artifacts
                 WHERE id = ?
+                """,
+                (artifact_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_artifact_review_feedback(self, artifact_id: int) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT artifact_id, reviewer_name, business_clarity, completeness, granularity, ambiguity,
+                       traceability, delivery_usefulness, qe_automation_readiness, notes, created_at, updated_at
+                FROM artifact_review_feedback
+                WHERE artifact_id = ?
+                """,
+                (artifact_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def upsert_artifact_review_feedback(
+        self,
+        artifact_id: int,
+        *,
+        reviewer_name: str = "",
+        business_clarity: int = 0,
+        completeness: int = 0,
+        granularity: int = 0,
+        ambiguity: int = 0,
+        traceability: int = 0,
+        delivery_usefulness: int = 0,
+        qe_automation_readiness: int = 0,
+        notes: str = "",
+    ) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO artifact_review_feedback (
+                    artifact_id, reviewer_name, business_clarity, completeness, granularity, ambiguity,
+                    traceability, delivery_usefulness, qe_automation_readiness, notes
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(artifact_id) DO UPDATE SET
+                    reviewer_name = excluded.reviewer_name,
+                    business_clarity = excluded.business_clarity,
+                    completeness = excluded.completeness,
+                    granularity = excluded.granularity,
+                    ambiguity = excluded.ambiguity,
+                    traceability = excluded.traceability,
+                    delivery_usefulness = excluded.delivery_usefulness,
+                    qe_automation_readiness = excluded.qe_automation_readiness,
+                    notes = excluded.notes,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (
+                    artifact_id,
+                    reviewer_name.strip(),
+                    business_clarity,
+                    completeness,
+                    granularity,
+                    ambiguity,
+                    traceability,
+                    delivery_usefulness,
+                    qe_automation_readiness,
+                    notes.strip(),
+                ),
+            )
+            row = conn.execute(
+                """
+                SELECT artifact_id, reviewer_name, business_clarity, completeness, granularity, ambiguity,
+                       traceability, delivery_usefulness, qe_automation_readiness, notes, created_at, updated_at
+                FROM artifact_review_feedback
+                WHERE artifact_id = ?
                 """,
                 (artifact_id,),
             ).fetchone()

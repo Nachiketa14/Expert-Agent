@@ -1,5 +1,6 @@
 import {
   defaultArtifactSeed,
+  type ArtifactReviewFeedback,
   defaultDocumentSeed,
   defaultKnowledgeSeed,
   defaultProjectSeed,
@@ -10,6 +11,7 @@ import {
   type DiscoverySessionDetail,
   type HealthResponse,
   type Project,
+  type RubricPayload,
   type WorkspaceResponse,
 } from './types'
 
@@ -169,4 +171,26 @@ export async function generateDecomposition(projectId: number, refreshNote = '')
     body: JSON.stringify({ refresh_note: refreshNote }),
   })
   return payload.artifacts
+}
+
+export async function fetchArtifactReviewFeedback(
+  artifactId: number,
+): Promise<{ rubric: RubricPayload; feedback: ArtifactReviewFeedback | null }> {
+  return getJson<{ rubric: RubricPayload; feedback: ArtifactReviewFeedback | null }>(
+    `/api/artifacts/${artifactId}/review-feedback`,
+  )
+}
+
+export async function saveArtifactReviewFeedback(
+  artifactId: number,
+  feedback: Omit<ArtifactReviewFeedback, 'artifact_id'>,
+): Promise<{ rubric: RubricPayload; feedback: ArtifactReviewFeedback | null }> {
+  return getJson<{ rubric: RubricPayload; feedback: ArtifactReviewFeedback | null }>(
+    `/api/artifacts/${artifactId}/review-feedback`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(feedback),
+    },
+  )
 }

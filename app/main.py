@@ -16,6 +16,7 @@ from app.cpr import run_cpr
 from app.decomposition import build_decomposition_package
 from app.ingestion import AUDIO_EXTENSIONS, extract_upload_text, transcribe_audio_bytes
 from app.retrieval import project_context_manifest, query_project_context
+from app.review_rubric import rubric_payload
 from app.session_store import SessionStore
 from app.whatsapp import handle_whatsapp_webhook
 
@@ -145,6 +146,18 @@ class DecompositionRequest(BaseModel):
     refresh_note: str = ""
 
 
+class ArtifactReviewFeedbackRequest(BaseModel):
+    reviewer_name: str = ""
+    business_clarity: int = 0
+    completeness: int = 0
+    granularity: int = 0
+    ambiguity: int = 0
+    traceability: int = 0
+    delivery_usefulness: int = 0
+    qe_automation_readiness: int = 0
+    notes: str = ""
+
+
 class CPRRequest(BaseModel):
     topic: str = ""
     initiative_name: str = ""
@@ -166,6 +179,7 @@ def config() -> dict[str, object]:
     return {
         "manifest": agent.export_session_manifest(),
         "runtime": settings.public_runtime(),
+        "artifact_review_rubric": rubric_payload(),
         "starter_questions": {
             role: agent.starter_questions(role, "")
             for role in [
@@ -420,6 +434,32 @@ def review_artifact(artifact_id: int, request: ArtifactReviewRequest) -> dict[st
         refresh_note=request.refresh_note,
     )
     return {"artifact": updated}
+
+
+@app.get("/api/artifacts/{artifact_id}/review-feedback")
+def get_artifact_review_feedback(artifact_id: int) -> dict[str, object]:
+    artifact = session_store.get_project_artifact(artifact_id)
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Artifact not found.")
+    return {
+        "rubric": rubric_payload(),
+        "feedback": session_store.get_artifact_review_feedback(artifact_id),
+    }
+
+
+@app.post("/api/artifacts/{artifact_id}/review-feedback")
+def save_artifact_review_feedback(artifact_id: int, request: ArtifactReviewFeedbackRequest) -> dict[str, object]:
+    artifact = session_store.get_project_artifact(artifact_id)
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Artifact not found.")
+    feedback = session_store.upsert_artifact_review_feedback(
+        artifact_id,
+        **request.model_dump(),
+    )
+    return {
+        "rubric": rubric_payload(),
+        "feedback": feedback,
+    }
 
 
 @app.post("/api/projects/{project_id}/decomposition")

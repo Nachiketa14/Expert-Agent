@@ -1,12 +1,15 @@
 import {
   Button,
   InlineLoading,
+  Select,
+  SelectItem,
   StructuredListBody,
   StructuredListCell,
   StructuredListRow,
   StructuredListWrapper,
   Tag,
   Tile,
+  TextArea,
   TextInput,
 } from '@carbon/react'
 import { ChatLaunch, Document, Folder, NotebookReference, UserAvatar } from '@carbon/icons-react'
@@ -14,10 +17,12 @@ import { ChatLaunch, Document, Folder, NotebookReference, UserAvatar } from '@ca
 import {
   projectTypeLabel,
   sentenceCase,
+  type ArtifactReviewFeedback,
   type ContextQueryResult,
   type DiscoverySessionDetail,
   type KnowledgeEntry,
   type NavKey,
+  type RubricPayload,
   type WorkspaceResponse,
 } from '../types'
 
@@ -31,16 +36,20 @@ type WorkspacePanelProps = {
   loadingSessionDetail: boolean
   refreshingArtifactId: number | null
   reviewingArtifactId: number | null
+  savingArtifactReviewId: number | null
   contextQuery: string
   contextResults: ContextQueryResult[]
   loadingContextQuery: boolean
   generatingDecomposition: boolean
+  artifactReviewRubric: RubricPayload | null
+  artifactReviewFeedback: Record<number, ArtifactReviewFeedback | null>
   onSelectSession: (sessionId: number) => void
   onRefreshArtifact: (artifactId: number) => void
   onReviewArtifact: (artifactId: number, reviewStatus: string) => void
   onChangeContextQuery: (value: string) => void
   onRunContextQuery: () => void
   onGenerateDecomposition: () => void
+  onSaveArtifactReview: (artifactId: number, feedback: Omit<ArtifactReviewFeedback, 'artifact_id'>) => void
 }
 
 function groupKnowledge(entries: KnowledgeEntry[]) {
@@ -76,16 +85,20 @@ export function WorkspacePanel({
   loadingSessionDetail,
   refreshingArtifactId,
   reviewingArtifactId,
+  savingArtifactReviewId,
   contextQuery,
   contextResults,
   loadingContextQuery,
   generatingDecomposition,
+  artifactReviewRubric,
+  artifactReviewFeedback,
   onSelectSession,
   onRefreshArtifact,
   onReviewArtifact,
   onChangeContextQuery,
   onRunContextQuery,
   onGenerateDecomposition,
+  onSaveArtifactReview,
 }: WorkspacePanelProps) {
   if (loadingWorkspace) {
     return (
@@ -394,6 +407,88 @@ export function WorkspacePanel({
                     Needs review
                   </Button>
                 </div>
+                {artifactReviewRubric ? (
+                  <div className="artifact-review">
+                    <p className="eyebrow">Rubric review aid</p>
+                    {artifactReviewRubric.artifact_guidance[artifact.artifact_type]?.length ? (
+                      <ul className="knowledge-list">
+                        {artifactReviewRubric.artifact_guidance[artifact.artifact_type].map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="panel-note">Use the shared rubric dimensions to capture structure, content, and granularity feedback.</p>
+                    )}
+                    <TextInput
+                      id={`artifact-reviewer-${artifact.id}`}
+                      labelText="Reviewer"
+                      value={artifactReviewFeedback[artifact.id]?.reviewer_name ?? ''}
+                      onChange={(event) =>
+                        onSaveArtifactReview(artifact.id, {
+                          reviewer_name: event.target.value,
+                          business_clarity: artifactReviewFeedback[artifact.id]?.business_clarity ?? 0,
+                          completeness: artifactReviewFeedback[artifact.id]?.completeness ?? 0,
+                          granularity: artifactReviewFeedback[artifact.id]?.granularity ?? 0,
+                          ambiguity: artifactReviewFeedback[artifact.id]?.ambiguity ?? 0,
+                          traceability: artifactReviewFeedback[artifact.id]?.traceability ?? 0,
+                          delivery_usefulness: artifactReviewFeedback[artifact.id]?.delivery_usefulness ?? 0,
+                          qe_automation_readiness: artifactReviewFeedback[artifact.id]?.qe_automation_readiness ?? 0,
+                          notes: artifactReviewFeedback[artifact.id]?.notes ?? '',
+                        })
+                      }
+                    />
+                    <div className="artifact-review-grid">
+                      {artifactReviewRubric.dimensions.map((dimension) => (
+                        <Select
+                          key={`${artifact.id}-${dimension.key}`}
+                          id={`${artifact.id}-${dimension.key}`}
+                          labelText={dimension.label}
+                          value={String((artifactReviewFeedback[artifact.id]?.[dimension.key as keyof ArtifactReviewFeedback] as number | undefined) ?? 0)}
+                          onChange={(event) =>
+                            onSaveArtifactReview(artifact.id, {
+                              reviewer_name: artifactReviewFeedback[artifact.id]?.reviewer_name ?? '',
+                              business_clarity: dimension.key === 'business_clarity' ? Number(event.target.value) : artifactReviewFeedback[artifact.id]?.business_clarity ?? 0,
+                              completeness: dimension.key === 'completeness' ? Number(event.target.value) : artifactReviewFeedback[artifact.id]?.completeness ?? 0,
+                              granularity: dimension.key === 'granularity' ? Number(event.target.value) : artifactReviewFeedback[artifact.id]?.granularity ?? 0,
+                              ambiguity: dimension.key === 'ambiguity' ? Number(event.target.value) : artifactReviewFeedback[artifact.id]?.ambiguity ?? 0,
+                              traceability: dimension.key === 'traceability' ? Number(event.target.value) : artifactReviewFeedback[artifact.id]?.traceability ?? 0,
+                              delivery_usefulness: dimension.key === 'delivery_usefulness' ? Number(event.target.value) : artifactReviewFeedback[artifact.id]?.delivery_usefulness ?? 0,
+                              qe_automation_readiness: dimension.key === 'qe_automation_readiness' ? Number(event.target.value) : artifactReviewFeedback[artifact.id]?.qe_automation_readiness ?? 0,
+                              notes: artifactReviewFeedback[artifact.id]?.notes ?? '',
+                            })
+                          }
+                        >
+                          <SelectItem text="Not scored" value="0" />
+                          {Object.entries(artifactReviewRubric.scale).map(([score, label]) => (
+                            <SelectItem key={score} text={`${score} - ${label}`} value={score} />
+                          ))}
+                        </Select>
+                      ))}
+                    </div>
+                    <TextArea
+                      id={`artifact-review-notes-${artifact.id}`}
+                      labelText="Review notes"
+                      rows={4}
+                      value={artifactReviewFeedback[artifact.id]?.notes ?? ''}
+                      onChange={(event) =>
+                        onSaveArtifactReview(artifact.id, {
+                          reviewer_name: artifactReviewFeedback[artifact.id]?.reviewer_name ?? '',
+                          business_clarity: artifactReviewFeedback[artifact.id]?.business_clarity ?? 0,
+                          completeness: artifactReviewFeedback[artifact.id]?.completeness ?? 0,
+                          granularity: artifactReviewFeedback[artifact.id]?.granularity ?? 0,
+                          ambiguity: artifactReviewFeedback[artifact.id]?.ambiguity ?? 0,
+                          traceability: artifactReviewFeedback[artifact.id]?.traceability ?? 0,
+                          delivery_usefulness: artifactReviewFeedback[artifact.id]?.delivery_usefulness ?? 0,
+                          qe_automation_readiness: artifactReviewFeedback[artifact.id]?.qe_automation_readiness ?? 0,
+                          notes: event.target.value,
+                        })
+                      }
+                    />
+                    <p className="panel-note">
+                      {savingArtifactReviewId === artifact.id ? 'Saving review feedback…' : 'Review scores and notes are saved to this artifact.'}
+                    </p>
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>

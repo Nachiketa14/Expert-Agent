@@ -4,6 +4,7 @@ import { Content, Header, HeaderName, Theme } from '@carbon/react'
 import './App.css'
 import {
   ensureWorkspace,
+  fetchArtifactReviewFeedback,
   fetchConfig,
   fetchHealth,
   fetchSessionDetail,
@@ -13,6 +14,7 @@ import {
   refreshArtifact,
   reviewArtifact,
   saveProject,
+  saveArtifactReviewFeedback,
   testOpenAiKey,
   testTwilioConnection,
 } from './api'
@@ -22,6 +24,8 @@ import { WorkspaceNav } from './components/WorkspaceNav'
 import { WorkspacePanel } from './components/WorkspacePanel'
 import {
   defaultProjectSeed,
+  type ArtifactReviewFeedback,
+  type RubricPayload,
   type ContextQueryResult,
   type DiscoverySessionDetail,
   type NavKey,
@@ -49,6 +53,9 @@ export default function App() {
   const [contextResults, setContextResults] = useState<ContextQueryResult[]>([])
   const [loadingContextQuery, setLoadingContextQuery] = useState(false)
   const [generatingDecomposition, setGeneratingDecomposition] = useState(false)
+  const [artifactReviewRubric, setArtifactReviewRubric] = useState<RubricPayload | null>(null)
+  const [artifactReviewFeedback, setArtifactReviewFeedback] = useState<Record<number, ArtifactReviewFeedback | null>>({})
+  const [savingArtifactReviewId, setSavingArtifactReviewId] = useState<number | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerPinned, setDrawerPinned] = useState(false)
   const [activeNav, setActiveNav] = useState<NavKey>('overview')
@@ -96,9 +103,17 @@ export default function App() {
         ])
         setHealth(healthData.status)
         setRoleCount(configData.manifest.roles.length)
+        setArtifactReviewRubric(configData.artifact_review_rubric)
         setProjects(workspaceData.projects)
         setWorkspace(workspaceData.workspace)
         if (workspaceData.workspace) {
+          const feedbackEntries = await Promise.all(
+            workspaceData.workspace.artifacts.map(async (artifact) => {
+              const review = await fetchArtifactReviewFeedback(artifact.id)
+              return [artifact.id, review.feedback] as const
+            }),
+          )
+          setArtifactReviewFeedback(Object.fromEntries(feedbackEntries))
           setSelectedProjectId(workspaceData.workspace.project.id)
           setProjectName(workspaceData.workspace.project.name)
           setProjectType(workspaceData.workspace.project.project_type)
@@ -145,7 +160,14 @@ export default function App() {
     setLoadingWorkspace(true)
     try {
       const payload = await fetchWorkspace(projectId)
+      const feedbackEntries = await Promise.all(
+        payload.artifacts.map(async (artifact) => {
+          const review = await fetchArtifactReviewFeedback(artifact.id)
+          return [artifact.id, review.feedback] as const
+        }),
+      )
       setWorkspace(payload)
+      setArtifactReviewFeedback(Object.fromEntries(feedbackEntries))
       setContextResults([])
       setSelectedProjectId(payload.project.id)
       setProjectName(payload.project.name)
@@ -300,6 +322,23 @@ export default function App() {
     }
   }
 
+  async function handleSaveArtifactReview(
+    artifactId: number,
+    feedback: Omit<ArtifactReviewFeedback, 'artifact_id'>,
+  ) {
+    setSavingArtifactReviewId(artifactId)
+    try {
+      const response = await saveArtifactReviewFeedback(artifactId, feedback)
+      setArtifactReviewRubric(response.rubric)
+      setArtifactReviewFeedback((current) => ({
+        ...current,
+        [artifactId]: response.feedback,
+      }))
+    } finally {
+      setSavingArtifactReviewId(null)
+    }
+  }
+
   return (
     <Theme theme="g100">
       <SettingsDrawer
@@ -380,16 +419,20 @@ export default function App() {
             loadingSessionDetail={loadingSessionDetail}
             refreshingArtifactId={refreshingArtifactId}
             reviewingArtifactId={reviewingArtifactId}
+            savingArtifactReviewId={savingArtifactReviewId}
             contextQuery={contextQuery}
             contextResults={contextResults}
             loadingContextQuery={loadingContextQuery}
             generatingDecomposition={generatingDecomposition}
+            artifactReviewRubric={artifactReviewRubric}
+            artifactReviewFeedback={artifactReviewFeedback}
             onSelectSession={(sessionId) => void handleSelectSession(sessionId)}
             onRefreshArtifact={(artifactId) => void handleRefreshArtifact(artifactId)}
             onReviewArtifact={(artifactId, reviewStatus) => void handleReviewArtifact(artifactId, reviewStatus)}
             onChangeContextQuery={setContextQuery}
             onRunContextQuery={() => void handleRunContextQuery()}
             onGenerateDecomposition={() => void handleGenerateDecomposition()}
+            onSaveArtifactReview={(artifactId, feedback) => void handleSaveArtifactReview(artifactId, feedback)}
           />
         </main>
       </Content>

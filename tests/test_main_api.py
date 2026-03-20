@@ -342,6 +342,40 @@ def test_project_decomposition_endpoint_generates_downstream_artifacts(client):
     assert {"epics", "stories", "acceptance_criteria", "quality_flags"} <= stored_types
 
 
+def test_artifact_review_feedback_endpoints(client):
+    project_response = client.post("/api/projects", json={"name": "Artifact Review API"})
+    project_id = project_response.json()["project"]["id"]
+    artifact_response = client.post(
+        "/api/artifacts",
+        json={"project_id": project_id, "artifact_type": "prd", "title": "PRD draft"},
+    )
+    artifact_id = artifact_response.json()["artifact"]["id"]
+
+    initial = client.get(f"/api/artifacts/{artifact_id}/review-feedback")
+    assert initial.status_code == 200
+    assert "dimensions" in initial.json()["rubric"]
+    assert initial.json()["feedback"] is None
+
+    saved = client.post(
+        f"/api/artifacts/{artifact_id}/review-feedback",
+        json={
+            "reviewer_name": "Stakeholder",
+            "business_clarity": 4,
+            "completeness": 3,
+            "granularity": 4,
+            "ambiguity": 2,
+            "traceability": 5,
+            "delivery_usefulness": 4,
+            "qe_automation_readiness": 3,
+            "notes": "Needs more detailed acceptance criteria.",
+        },
+    )
+    assert saved.status_code == 200
+    payload = saved.json()["feedback"]
+    assert payload["reviewer_name"] == "Stakeholder"
+    assert payload["qe_automation_readiness"] == 3
+
+
 def test_upsert_sme_requires_name_and_phone(client):
     assert client.post("/api/smes", json={"name": "", "whatsapp_phone": "x"}).status_code == 400
     assert client.post("/api/smes", json={"name": "Test", "whatsapp_phone": ""}).status_code == 400

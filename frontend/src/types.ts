@@ -17,6 +17,7 @@ export type ConfigResponse = {
     }
     whatsapp_history_limit: number
   }
+  artifact_review_rubric: RubricPayload
 }
 
 export type Project = {
@@ -125,6 +126,31 @@ export type ContextQueryResponse = {
   scopes: string[]
   results: ContextQueryResult[]
   manifest: ContextManifest
+}
+
+export type RubricDimension = {
+  key: string
+  label: string
+  description: string
+}
+
+export type RubricPayload = {
+  dimensions: RubricDimension[]
+  artifact_guidance: Record<string, string[]>
+  scale: Record<string, string>
+}
+
+export type ArtifactReviewFeedback = {
+  artifact_id: number
+  reviewer_name: string
+  business_clarity: number
+  completeness: number
+  granularity: number
+  ambiguity: number
+  traceability: number
+  delivery_usefulness: number
+  qe_automation_readiness: number
+  notes: string
 }
 
 export type WorkspaceResponse = {
