@@ -173,6 +173,15 @@ export async function generateDecomposition(projectId: number, refreshNote = '')
   return payload.artifacts
 }
 
+export async function generateTestingPackage(projectId: number, refreshNote = ''): Promise<Artifact[]> {
+  const payload = await getJson<{ artifacts: Artifact[] }>(`/api/projects/${projectId}/testing-package`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_note: refreshNote }),
+  })
+  return payload.artifacts
+}
+
 export async function fetchArtifactReviewFeedback(
   artifactId: number,
 ): Promise<{ rubric: RubricPayload; feedback: ArtifactReviewFeedback | null }> {

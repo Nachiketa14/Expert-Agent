@@ -241,6 +241,10 @@ export const defaultArtifactSeed = [
   { artifact_type: 'stories', title: 'User stories', content: 'Structured story draft generated from the current project knowledge model.' },
   { artifact_type: 'acceptance_criteria', title: 'Acceptance criteria', content: 'Acceptance-ready detail generated from the current project knowledge model.' },
   { artifact_type: 'quality_flags', title: 'Requirement quality flags', content: 'Known gaps, assumptions, and issues that should be reviewed before testing.' },
+  { artifact_type: 'test_scenarios', title: 'Test scenarios', content: 'QE-oriented scenario coverage generated from current stories and requirements.' },
+  { artifact_type: 'test_cases', title: 'Test cases', content: 'Structured test cases generated from current stories, rules, and acceptance criteria.' },
+  { artifact_type: 'traceability_matrix', title: 'Requirement to test traceability', content: 'Links between requirements and candidate test coverage.' },
+  { artifact_type: 'test_gaps', title: 'Test readiness gaps', content: 'Known QE automation and testability gaps that still need attention.' },
 ]
 
 export const defaultDocumentSeed = [

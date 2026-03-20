@@ -41,6 +41,7 @@ type WorkspacePanelProps = {
   contextResults: ContextQueryResult[]
   loadingContextQuery: boolean
   generatingDecomposition: boolean
+  generatingTestingPackage: boolean
   artifactReviewRubric: RubricPayload | null
   artifactReviewFeedback: Record<number, ArtifactReviewFeedback | null>
   onSelectSession: (sessionId: number) => void
@@ -49,6 +50,7 @@ type WorkspacePanelProps = {
   onChangeContextQuery: (value: string) => void
   onRunContextQuery: () => void
   onGenerateDecomposition: () => void
+  onGenerateTestingPackage: () => void
   onSaveArtifactReview: (artifactId: number, feedback: Omit<ArtifactReviewFeedback, 'artifact_id'>) => void
 }
 
@@ -90,6 +92,7 @@ export function WorkspacePanel({
   contextResults,
   loadingContextQuery,
   generatingDecomposition,
+  generatingTestingPackage,
   artifactReviewRubric,
   artifactReviewFeedback,
   onSelectSession,
@@ -98,6 +101,7 @@ export function WorkspacePanel({
   onChangeContextQuery,
   onRunContextQuery,
   onGenerateDecomposition,
+  onGenerateTestingPackage,
   onSaveArtifactReview,
 }: WorkspacePanelProps) {
   if (loadingWorkspace) {
@@ -361,6 +365,9 @@ export function WorkspacePanel({
           <div className="artifact-actions">
             <Button size="sm" kind="secondary" disabled={generatingDecomposition} onClick={onGenerateDecomposition}>
               {generatingDecomposition ? 'Generating…' : 'Generate stories and acceptance criteria'}
+            </Button>
+            <Button size="sm" kind="secondary" disabled={generatingTestingPackage} onClick={onGenerateTestingPackage}>
+              {generatingTestingPackage ? 'Generating…' : 'Generate test package'}
             </Button>
           </div>
           <div className="session-grid">

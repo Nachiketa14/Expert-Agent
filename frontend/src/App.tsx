@@ -10,6 +10,7 @@ import {
   fetchSessionDetail,
   fetchWorkspace,
   generateDecomposition,
+  generateTestingPackage,
   queryProjectContext,
   refreshArtifact,
   reviewArtifact,
@@ -53,6 +54,7 @@ export default function App() {
   const [contextResults, setContextResults] = useState<ContextQueryResult[]>([])
   const [loadingContextQuery, setLoadingContextQuery] = useState(false)
   const [generatingDecomposition, setGeneratingDecomposition] = useState(false)
+  const [generatingTestingPackage, setGeneratingTestingPackage] = useState(false)
   const [artifactReviewRubric, setArtifactReviewRubric] = useState<RubricPayload | null>(null)
   const [artifactReviewFeedback, setArtifactReviewFeedback] = useState<Record<number, ArtifactReviewFeedback | null>>({})
   const [savingArtifactReviewId, setSavingArtifactReviewId] = useState<number | null>(null)
@@ -322,6 +324,21 @@ export default function App() {
     }
   }
 
+  async function handleGenerateTestingPackage() {
+    if (!workspace) return
+    setGeneratingTestingPackage(true)
+    try {
+      await generateTestingPackage(
+        workspace.project.id,
+        'PM-triggered QE testing package from the current project knowledge model and decomposition outputs.',
+      )
+      await loadWorkspace(workspace.project.id)
+      setActiveNav('outputs')
+    } finally {
+      setGeneratingTestingPackage(false)
+    }
+  }
+
   async function handleSaveArtifactReview(
     artifactId: number,
     feedback: Omit<ArtifactReviewFeedback, 'artifact_id'>,
@@ -424,6 +441,7 @@ export default function App() {
             contextResults={contextResults}
             loadingContextQuery={loadingContextQuery}
             generatingDecomposition={generatingDecomposition}
+            generatingTestingPackage={generatingTestingPackage}
             artifactReviewRubric={artifactReviewRubric}
             artifactReviewFeedback={artifactReviewFeedback}
             onSelectSession={(sessionId) => void handleSelectSession(sessionId)}
@@ -432,6 +450,7 @@ export default function App() {
             onChangeContextQuery={setContextQuery}
             onRunContextQuery={() => void handleRunContextQuery()}
             onGenerateDecomposition={() => void handleGenerateDecomposition()}
+            onGenerateTestingPackage={() => void handleGenerateTestingPackage()}
             onSaveArtifactReview={(artifactId, feedback) => void handleSaveArtifactReview(artifactId, feedback)}
           />
         </main>

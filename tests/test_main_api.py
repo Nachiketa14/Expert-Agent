@@ -376,6 +376,50 @@ def test_artifact_review_feedback_endpoints(client):
     assert payload["qe_automation_readiness"] == 3
 
 
+def test_project_testing_package_endpoint_generates_qe_artifacts(client):
+    project_response = client.post(
+        "/api/projects",
+        json={"name": "Testing Package Project", "description": "Prepare QE automation outputs."},
+    )
+    project_id = project_response.json()["project"]["id"]
+    client.post(
+        "/api/knowledge",
+        json={
+            "project_id": project_id,
+            "entry_type": "workflow",
+            "title": "Alert review",
+            "content": "Operators review alerts before approval.",
+        },
+    )
+    client.post(
+        "/api/knowledge",
+        json={
+            "project_id": project_id,
+            "entry_type": "business_rule",
+            "title": "Threshold control",
+            "content": "Only supervisors can change thresholds.",
+        },
+    )
+    client.post(
+        f"/api/projects/{project_id}/decomposition",
+        json={"refresh_note": "Prepare decomposition outputs first."},
+    )
+
+    response = client.post(
+        f"/api/projects/{project_id}/testing-package",
+        json={"refresh_note": "PM requested QE-ready outputs."},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()["artifacts"]
+    artifact_types = {artifact["artifact_type"] for artifact in payload}
+    assert {"test_scenarios", "test_cases", "traceability_matrix", "test_gaps"} <= artifact_types
+
+    workspace = client.get(f"/api/projects/{project_id}/workspace").json()
+    stored_types = {artifact["artifact_type"] for artifact in workspace["artifacts"]}
+    assert {"test_scenarios", "test_cases", "traceability_matrix", "test_gaps"} <= stored_types
+
+
 def test_upsert_sme_requires_name_and_phone(client):
     assert client.post("/api/smes", json={"name": "", "whatsapp_phone": "x"}).status_code == 400
     assert client.post("/api/smes", json={"name": "Test", "whatsapp_phone": ""}).status_code == 400

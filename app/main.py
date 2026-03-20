@@ -18,6 +18,7 @@ from app.ingestion import AUDIO_EXTENSIONS, extract_upload_text, transcribe_audi
 from app.retrieval import project_context_manifest, query_project_context
 from app.review_rubric import rubric_payload
 from app.session_store import SessionStore
+from app.testing import build_testing_package
 from app.whatsapp import handle_whatsapp_webhook
 
 
@@ -156,6 +157,10 @@ class ArtifactReviewFeedbackRequest(BaseModel):
     delivery_usefulness: int = 0
     qe_automation_readiness: int = 0
     notes: str = ""
+
+
+class TestingPackageRequest(BaseModel):
+    refresh_note: str = ""
 
 
 class CPRRequest(BaseModel):
@@ -501,6 +506,55 @@ def generate_decomposition(project_id: int, request: DecompositionRequest) -> di
                 review_status="needs_review",
                 generation_status="current",
                 refresh_note=request.refresh_note or "PM-triggered decomposition update from the current project knowledge model.",
+            )
+            artifact = session_store.update_project_artifact(
+                artifact["id"],
+                mark_generated=True,
+            )
+        results.append(artifact)
+
+    return {"artifacts": results}
+
+
+@app.post("/api/projects/{project_id}/testing-package")
+def generate_testing_package(project_id: int, request: TestingPackageRequest) -> dict[str, object]:
+    workspace = session_store.project_workspace(project_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    package = build_testing_package(workspace)
+    artifact_titles = {
+        "test_scenarios": "Test scenarios",
+        "test_cases": "Test cases",
+        "traceability_matrix": "Requirement to test traceability",
+        "test_gaps": "Test readiness gaps",
+    }
+    existing = {
+        artifact["artifact_type"]: artifact
+        for artifact in workspace["artifacts"]
+        if artifact["artifact_type"] in package
+    }
+
+    results: list[dict[str, object]] = []
+    for artifact_type, content in package.items():
+        if artifact_type in existing:
+            artifact = session_store.update_project_artifact(
+                existing[artifact_type]["id"],
+                content=content,
+                review_status="needs_review",
+                generation_status="current",
+                refresh_note=request.refresh_note or "PM-triggered testing package update from the current project knowledge model.",
+                mark_generated=True,
+            )
+        else:
+            artifact = session_store.add_project_artifact(
+                project_id=project_id,
+                artifact_type=artifact_type,
+                title=artifact_titles[artifact_type],
+                content=content,
+                review_status="needs_review",
+                generation_status="current",
+                refresh_note=request.refresh_note or "PM-triggered testing package update from the current project knowledge model.",
             )
             artifact = session_store.update_project_artifact(
                 artifact["id"],

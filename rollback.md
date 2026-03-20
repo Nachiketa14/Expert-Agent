@@ -103,3 +103,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - artifact review rubric integrated into outputs workspace
 - Commit: `8b285a0`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 15:22
+
+- Title: CPR checkpoint - phase 12 testing agent and qe traceability layer
+- Commit: `3f8734a`
+- Notes: Automatic CPR checkpoint.
