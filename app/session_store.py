@@ -335,7 +335,14 @@ class SessionStore:
         for doc in docs:
             if doc.get("content", "").strip():
                 parts.append(f"Preloaded document - {doc['title']} ({doc['source_type']}):\n{doc['content']}")
-        return "\n\n".join(part for part in parts if part.split(": ", 1)[-1].strip() if ": " in part else part.strip())
+        filtered_parts = []
+        for part in parts:
+            if ": " in part:
+                if part.split(": ", 1)[-1].strip():
+                    filtered_parts.append(part)
+            elif part.strip():
+                filtered_parts.append(part)
+        return "\n\n".join(filtered_parts)
 
     def list_smes(self) -> list[dict[str, Any]]:
         with self._connect() as conn:

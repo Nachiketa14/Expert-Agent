@@ -15,6 +15,7 @@ from twilio.request_validator import RequestValidator
 from twilio.twiml.messaging_response import MessagingResponse
 
 from app.agent import ExpertAgent
+from app.cpr import run_cpr
 from app.session_store import SessionStore
 
 
@@ -69,6 +70,11 @@ class SMEProfileRequest(BaseModel):
 class SMERecommendationRequest(BaseModel):
     topic: str
     limit: int = 5
+
+
+class CPRRequest(BaseModel):
+    topic: str = ""
+    initiative_name: str = ""
 
 
 def _extract_upload_text(upload: UploadFile) -> str:
@@ -179,6 +185,14 @@ def chat(request: ChatRequest) -> dict[str, str]:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     return {"reply": output}
+
+
+@app.post("/api/cpr")
+def cpr(request: CPRRequest) -> dict[str, str]:
+    try:
+        return run_cpr(topic=request.topic, initiative_name=request.initiative_name)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"CPR failed: {exc}") from exc
 
 
 @app.post("/api/test-key")
@@ -1102,6 +1116,21 @@ def index() -> str:
       async function sendCurrentMessage(textOverride) {
         const message = (textOverride || userMessageEl.value).trim();
         if (!message) return;
+        if (message === "CPR") {
+          addMessage("user", "CPR");
+          userMessageEl.value = "";
+          const response = await fetch("/api/cpr", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              topic: document.getElementById("topic").value.trim(),
+              initiative_name: document.getElementById("initiative_name").value.trim(),
+            }),
+          });
+          const data = await response.json();
+          addMessage("assistant", data.message || data.detail || "CPR finished.");
+          return;
+        }
         if (!currentApiKey()) {
           setStatus("red", "Not configured");
           openDrawer();
