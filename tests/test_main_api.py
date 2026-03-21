@@ -79,12 +79,17 @@ def test_upsert_sme_and_recommend(client):
         json={
             "name": "Morgan Ops",
             "whatsapp_phone": "whatsapp:+15551110000",
+            "email": "morgan@example.com",
+            "title": "Floor Operations Manager",
+            "organization": "Caesars Entertainment",
             "role_mode": "table_games",
             "vertical": "Table Solutions",
             "expertise": "dealer workflow and pit procedures",
         },
     )
     assert response.status_code == 200
+    assert response.json()["profile"]["email"] == "morgan@example.com"
+    assert response.json()["profile"]["organization"] == "Caesars Entertainment"
 
     recommendations = client.post(
         "/api/smes/recommend",
@@ -100,7 +105,11 @@ def test_project_workspace_uses_project_scoped_smes(client):
         json={
             "name": "Casey Ops",
             "whatsapp_phone": "whatsapp:+15551110001",
+            "email": "casey.ops@example.com",
+            "organization": "MGM Resorts",
             "role_mode": "table_games",
+            "vertical": "Table Solutions",
+            "expertise": "table operations and dealer procedures",
         },
     )
     sme_id = sme_response.json()["profile"]["id"]
@@ -126,16 +135,93 @@ def test_project_type_and_target_issue_flow_through_api(client):
             "project_type": "change_request_discovery",
             "description": "Clarify a small customer request.",
             "target_issue_id": "CR-42",
+            "organizations": ["Caesars Entertainment", "MGM Resorts"],
+            "verticals": ["Platform", "Table Solutions"],
         },
     )
     assert response.status_code == 200
     project = response.json()["project"]
     assert project["project_type"] == "change_request_discovery"
     assert project["target_issue_id"] == "CR-42"
+    assert project["organizations"] == ["Caesars Entertainment", "MGM Resorts"]
+    assert project["verticals"] == ["Platform", "Table Solutions"]
 
     workspace = client.get(f"/api/projects/{project['id']}/workspace")
     assert workspace.status_code == 200
     assert workspace.json()["project"]["project_type"] == "change_request_discovery"
+
+
+def test_delete_project_cascades_project_content_and_preserves_shared_smes(client):
+    unique_sme = client.post(
+        "/api/smes",
+        json={
+            "name": "Delete Unique",
+            "whatsapp_phone": "whatsapp:+15551119990",
+            "email": "delete.unique@example.com",
+            "organization": "Caesars Entertainment",
+            "role_mode": "finance",
+            "vertical": "Cage Solutions",
+            "expertise": "reconciliation and controls",
+        },
+    ).json()["profile"]
+    shared_sme = client.post(
+        "/api/smes",
+        json={
+            "name": "Delete Shared",
+            "whatsapp_phone": "whatsapp:+15551119991",
+            "email": "delete.shared@example.com",
+            "organization": "MGM Resorts",
+            "role_mode": "product",
+            "vertical": "Platform",
+            "expertise": "product intake and prioritization",
+        },
+    ).json()["profile"]
+
+    project_one = client.post("/api/projects", json={"name": "Delete API Project"}).json()["project"]
+    project_two = client.post("/api/projects", json={"name": "Keep API Project"}).json()["project"]
+
+    client.post(f"/api/projects/{project_one['id']}/smes", json={"sme_profile_id": unique_sme["id"]})
+    client.post(f"/api/projects/{project_one['id']}/smes", json={"sme_profile_id": shared_sme["id"]})
+    client.post(f"/api/projects/{project_two['id']}/smes", json={"sme_profile_id": shared_sme["id"]})
+    client.post("/api/sessions", json={"project_id": project_one["id"], "title": "Delete API session"})
+    client.post(
+        f"/api/projects/{project_one['id']}/documents",
+        json={"title": "Delete API doc", "source_type": "notes", "content": "Delete me"},
+    )
+    client.post(
+        "/api/knowledge",
+        json={"project_id": project_one["id"], "entry_type": "workflow", "title": "Delete API knowledge"},
+    )
+    artifact = client.post(
+        "/api/artifacts",
+        json={"project_id": project_one["id"], "artifact_type": "brief", "title": "Delete API artifact"},
+    ).json()["artifact"]
+    client.post(
+        f"/api/artifacts/{artifact['id']}/review-feedback",
+        json={
+            "reviewer_name": "API tester",
+            "business_clarity": 4,
+            "completeness": 4,
+            "granularity": 4,
+            "ambiguity": 4,
+            "traceability": 4,
+            "delivery_usefulness": 4,
+            "qe_automation_readiness": 4,
+            "notes": "Delete with project",
+        },
+    )
+
+    deleted = client.delete(f"/api/projects/{project_one['id']}")
+
+    assert deleted.status_code == 200
+    payload = deleted.json()
+    assert payload["deleted"] is True
+    assert unique_sme["id"] in payload["deleted_smes"]
+    assert shared_sme["id"] in payload["retained_smes"]
+    assert client.get(f"/api/projects/{project_one['id']}/workspace").status_code == 404
+    remaining_project_smes = client.get(f"/api/projects/{project_two['id']}/smes").json()["profiles"]
+    assert len(remaining_project_smes) == 1
+    assert remaining_project_smes[0]["name"] == "Delete Shared"
 
 
 def test_session_detail_endpoint_returns_messages(client):
@@ -160,7 +246,11 @@ def test_session_creation_auto_assigns_sme_to_project(client):
         json={
             "name": "Jordan Finance",
             "whatsapp_phone": "whatsapp:+15551110002",
+            "email": "jordan.finance@example.com",
+            "organization": "Boyd Gaming",
             "role_mode": "finance",
+            "vertical": "Cage Solutions",
+            "expertise": "finance controls and cage balancing",
         },
     )
     sme_id = sme_response.json()["profile"]["id"]
@@ -191,7 +281,11 @@ def test_add_knowledge_entry_with_review_status_and_provenance(client):
         json={
             "name": "Avery Analyst",
             "whatsapp_phone": "whatsapp:+15551110003",
+            "email": "avery.analyst@example.com",
+            "organization": "Penn Entertainment",
             "role_mode": "analytics",
+            "vertical": "Data Strategy and Analytics",
+            "expertise": "analytics and reporting latency",
         },
     )
     sme_id = sme_response.json()["profile"]["id"]
@@ -276,8 +370,11 @@ def test_seeded_end_to_end_project_workflow(client):
         json={
             "name": "Taylor Cage Ops",
             "whatsapp_phone": "whatsapp:+15551110100",
+            "email": "taylor.ops@example.com",
+            "organization": "Caesars Entertainment",
             "role_mode": "cage_operations",
             "title": "Cage Operations Lead",
+            "vertical": "Cage Solutions",
             "expertise": "cashier workflow, approvals, and exception handling",
         },
     )
@@ -286,8 +383,11 @@ def test_seeded_end_to_end_project_workflow(client):
         json={
             "name": "Jordan Analytics",
             "whatsapp_phone": "whatsapp:+15551110101",
+            "email": "jordan.analytics@example.com",
+            "organization": "Caesars Entertainment",
             "role_mode": "analytics",
             "title": "Analytics Manager",
+            "vertical": "Data Strategy and Analytics",
             "expertise": "alerting thresholds, reporting latency, and operational dashboards",
         },
     )
@@ -729,9 +829,12 @@ def test_project_testing_package_endpoint_generates_qe_artifacts(client):
     assert {"test_scenarios", "test_cases", "traceability_matrix", "test_gaps"} <= stored_types
 
 
-def test_upsert_sme_requires_name_and_phone(client):
-    assert client.post("/api/smes", json={"name": "", "whatsapp_phone": "x"}).status_code == 400
-    assert client.post("/api/smes", json={"name": "Test", "whatsapp_phone": ""}).status_code == 400
+def test_upsert_sme_requires_core_fields(client):
+    assert client.post("/api/smes", json={"name": "", "email": "x@example.com"}).status_code == 400
+    assert client.post("/api/smes", json={"name": "Test", "email": "", "organization": "MGM Resorts"}).status_code == 400
+    assert client.post("/api/smes", json={"name": "Test", "email": "x@example.com", "organization": ""}).status_code == 400
+    assert client.post("/api/smes", json={"name": "Test", "email": "x@example.com", "organization": "MGM Resorts", "vertical": ""}).status_code == 400
+    assert client.post("/api/smes", json={"name": "Test", "email": "x@example.com", "organization": "MGM Resorts", "vertical": "Platform", "expertise": ""}).status_code == 400
 
 
 def test_chat_endpoint_returns_agent_reply(client, monkeypatch: pytest.MonkeyPatch):

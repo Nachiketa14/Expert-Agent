@@ -58,9 +58,11 @@ class TwilioTestRequest(BaseModel):
 
 class SMEProfileRequest(BaseModel):
     name: str
-    whatsapp_phone: str
-    linkedin_url: str = ""
+    whatsapp_phone: str = ""
+    email: str = ""
+    linkedin_content: str = ""
     title: str = ""
+    organization: str = ""
     team: str = ""
     role_mode: str = "product"
     vertical: str = ""
@@ -87,6 +89,8 @@ class ProjectRequest(BaseModel):
     target_issue_id: str = ""
     default_agent: str = "Expert Agent"
     platform_context: str = ""
+    organizations: list[str] = Field(default_factory=list)
+    verticals: list[str] = Field(default_factory=list)
 
 
 class ProjectDocumentRequest(BaseModel):
@@ -193,6 +197,7 @@ def config() -> dict[str, object]:
                 "table_games",
                 "cage_operations",
                 "finance",
+                "player_development",
                 "compliance",
                 "marketing",
                 "analytics",
@@ -275,8 +280,16 @@ def list_smes() -> dict[str, object]:
 def upsert_sme(request: SMEProfileRequest) -> dict[str, object]:
     if not request.name.strip():
         raise HTTPException(status_code=400, detail="SME name is required.")
-    if not request.whatsapp_phone.strip():
-        raise HTTPException(status_code=400, detail="WhatsApp phone number is required.")
+    if not request.organization.strip():
+        raise HTTPException(status_code=400, detail="Organization is required.")
+    if not request.email.strip():
+        raise HTTPException(status_code=400, detail="Email is required.")
+    if "@" not in request.email:
+        raise HTTPException(status_code=400, detail="A valid email address is required.")
+    if not request.vertical.strip():
+        raise HTTPException(status_code=400, detail="Vertical is required.")
+    if not request.expertise.strip():
+        raise HTTPException(status_code=400, detail="Expertise is required.")
     profile = session_store.upsert_sme(**request.model_dump())
     return {"profile": profile}
 
@@ -299,6 +312,13 @@ def upsert_project(request: ProjectRequest) -> dict[str, object]:
         raise HTTPException(status_code=400, detail="Project name is required.")
     project = session_store.upsert_project(**request.model_dump())
     return {"project": project}
+
+
+@app.delete("/api/projects/{project_id}")
+def delete_project(project_id: int) -> dict[str, object]:
+    if not session_store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return session_store.delete_project(project_id)
 
 
 @app.get("/api/projects/{project_id}/workspace")

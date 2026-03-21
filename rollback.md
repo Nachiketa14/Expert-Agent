@@ -121,3 +121,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - pilot automation tests and docs
 - Commit: `9de2549`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-03-20 18:03
+
+- Title: CPR checkpoint - product docs, project scaling, and intake workflow updates
+- Commit: `6ef669b`
+- Notes: Automatic CPR checkpoint.

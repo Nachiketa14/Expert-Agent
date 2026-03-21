@@ -9,8 +9,10 @@ def test_upsert_and_list_smes(tmp_path):
     profile = store.upsert_sme(
         name="Jane Doe",
         whatsapp_phone="whatsapp:+15551234567",
-        linkedin_url="https://linkedin.example/jane",
+        email="jane@example.com",
+        linkedin_content="Jane Doe profile summary from LinkedIn.",
         title="Director",
+        organization="MGM Resorts",
         team="Game Studio",
         role_mode="game_designer",
         vertical="Game Studio",
@@ -19,7 +21,10 @@ def test_upsert_and_list_smes(tmp_path):
     )
 
     assert profile["name"] == "Jane Doe"
+    assert profile["email"] == "jane@example.com"
+    assert profile["organization"] == "MGM Resorts"
     assert profile["role_mode"] == "game_designer"
+    assert "LinkedIn" in profile["linkedin_content"]
 
     profiles = store.list_smes()
     assert len(profiles) == 1
@@ -92,6 +97,42 @@ def test_project_scoped_smes_can_participate_in_multiple_projects(tmp_path):
     assert len(project_one_smes) == 1
     assert len(project_two_smes) == 1
     assert {project["name"] for project in memberships} == {"Cage Intake", "Progressive Refresh"}
+
+
+def test_delete_project_removes_project_content_and_only_orphan_smes(tmp_path):
+    store = SessionStore(tmp_path / "sessions.db")
+    project_one = store.upsert_project(name="Delete Me")
+    project_two = store.upsert_project(name="Keep Me")
+    unique_sme = store.upsert_sme(
+        name="Unique SME",
+        whatsapp_phone="whatsapp:+15550000991",
+        role_mode="finance",
+    )
+    shared_sme = store.upsert_sme(
+        name="Shared SME",
+        whatsapp_phone="whatsapp:+15550000992",
+        role_mode="product",
+    )
+
+    store.assign_sme_to_project(project_id=project_one["id"], sme_profile_id=unique_sme["id"])
+    store.assign_sme_to_project(project_id=project_one["id"], sme_profile_id=shared_sme["id"])
+    store.assign_sme_to_project(project_id=project_two["id"], sme_profile_id=shared_sme["id"])
+
+    session = store.upsert_discovery_session(project_id=project_one["id"], title="Delete session")
+    store.add_session_message(session["id"], "user", "Delete this content")
+    store.add_project_document(project_id=project_one["id"], title="Delete doc", source_type="notes", content="Delete")
+    store.add_knowledge_entry(project_id=project_one["id"], entry_type="workflow", title="Delete knowledge")
+    artifact = store.add_project_artifact(project_id=project_one["id"], artifact_type="brief", title="Delete artifact")
+    store.upsert_artifact_review_feedback(artifact["id"], reviewer_name="Tester", business_clarity=4)
+
+    result = store.delete_project(project_one["id"])
+
+    assert result["deleted"] is True
+    assert store.get_project(project_one["id"]) is None
+    assert store.project_workspace(project_one["id"]) is None
+    assert store.get_sme_by_id(unique_sme["id"]) is None
+    assert store.get_sme_by_id(shared_sme["id"]) is not None
+    assert store.list_project_smes(project_two["id"])[0]["name"] == "Shared SME"
 
 
 def test_channel_session_uses_canonical_discovery_session(tmp_path):

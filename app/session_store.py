@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from pathlib import Path
@@ -21,6 +22,18 @@ class SessionStore:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         return conn
+
+    def _decode_project_row(self, row: Optional[sqlite3.Row]) -> Optional[dict[str, Any]]:
+        if not row:
+            return None
+        project = dict(row)
+        for key in ("organizations", "verticals"):
+            raw = project.get(key, "[]") or "[]"
+            try:
+                project[key] = json.loads(raw)
+            except json.JSONDecodeError:
+                project[key] = []
+        return project
 
     def _init_db(self) -> None:
         with self._connect() as conn:
@@ -66,6 +79,8 @@ class SessionStore:
                     target_issue_id TEXT NOT NULL DEFAULT '',
                     default_agent TEXT NOT NULL DEFAULT 'Expert Agent',
                     platform_context TEXT NOT NULL DEFAULT '',
+                    organizations TEXT NOT NULL DEFAULT '[]',
+                    verticals TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
@@ -78,6 +93,8 @@ class SessionStore:
             for column_name, sql in {
                 "project_type": "ALTER TABLE projects ADD COLUMN project_type TEXT NOT NULL DEFAULT 'full_discovery'",
                 "target_issue_id": "ALTER TABLE projects ADD COLUMN target_issue_id TEXT NOT NULL DEFAULT ''",
+                "organizations": "ALTER TABLE projects ADD COLUMN organizations TEXT NOT NULL DEFAULT '[]'",
+                "verticals": "ALTER TABLE projects ADD COLUMN verticals TEXT NOT NULL DEFAULT '[]'",
             }.items():
                 if column_name not in project_columns:
                     conn.execute(sql)
@@ -235,8 +252,11 @@ class SessionStore:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL,
                     whatsapp_phone TEXT NOT NULL UNIQUE,
+                    email TEXT NOT NULL DEFAULT '',
                     linkedin_url TEXT NOT NULL DEFAULT '',
+                    linkedin_content TEXT NOT NULL DEFAULT '',
                     title TEXT NOT NULL DEFAULT '',
+                    organization TEXT NOT NULL DEFAULT '',
                     team TEXT NOT NULL DEFAULT '',
                     role_mode TEXT NOT NULL DEFAULT 'product',
                     vertical TEXT NOT NULL DEFAULT '',
@@ -247,6 +267,16 @@ class SessionStore:
                 )
                 """
             )
+            sme_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(sme_profiles)").fetchall()
+            }
+            if "linkedin_content" not in sme_columns:
+                conn.execute("ALTER TABLE sme_profiles ADD COLUMN linkedin_content TEXT NOT NULL DEFAULT ''")
+            if "email" not in sme_columns:
+                conn.execute("ALTER TABLE sme_profiles ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+            if "organization" not in sme_columns:
+                conn.execute("ALTER TABLE sme_profiles ADD COLUMN organization TEXT NOT NULL DEFAULT ''")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS project_smes (
@@ -272,11 +302,13 @@ class SessionStore:
             return ""
         parts = [
             f"SME profile: {profile.get('name', '')}",
+            f"Email: {profile.get('email', '')}",
             f"Title: {profile.get('title', '')}",
+            f"Organization: {profile.get('organization', '')}",
             f"Team: {profile.get('team', '')}",
             f"Vertical: {profile.get('vertical', '')}",
             f"Expertise: {profile.get('expertise', '')}",
-            f"LinkedIn: {profile.get('linkedin_url', '')}",
+            f"LinkedIn content: {profile.get('linkedin_content') or profile.get('linkedin_url', '')}",
             f"Notes: {profile.get('notes', '')}",
         ]
         return "\n".join(part for part in parts if part.split(": ", 1)[-1].strip())
@@ -311,12 +343,12 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, name, project_type, description, target_issue_id, default_agent, platform_context, created_at, updated_at
+                SELECT id, name, project_type, description, target_issue_id, default_agent, platform_context, organizations, verticals, created_at, updated_at
                 FROM projects
                 ORDER BY updated_at DESC, name ASC
                 """
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [self._decode_project_row(row) for row in rows if row]
 
     def list_discovery_sessions(self, project_id: int) -> list[dict[str, Any]]:
         with self._connect() as conn:
@@ -872,13 +904,13 @@ class SessionStore:
         with self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT id, name, project_type, description, target_issue_id, default_agent, platform_context, created_at, updated_at
+                SELECT id, name, project_type, description, target_issue_id, default_agent, platform_context, organizations, verticals, created_at, updated_at
                 FROM projects
                 WHERE id = ?
                 """,
                 (project_id,),
             ).fetchone()
-        return dict(row) if row else None
+        return self._decode_project_row(row)
 
     def upsert_project(
         self,
@@ -889,6 +921,8 @@ class SessionStore:
         target_issue_id: str = "",
         default_agent: str = "Expert Agent",
         platform_context: str = "",
+        organizations: Optional[list[str]] = None,
+        verticals: Optional[list[str]] = None,
     ) -> dict[str, Any]:
         payload = {
             "name": name.strip(),
@@ -897,27 +931,31 @@ class SessionStore:
             "target_issue_id": target_issue_id.strip(),
             "default_agent": default_agent.strip() or "Expert Agent",
             "platform_context": platform_context.strip(),
+            "organizations": json.dumps(sorted({item.strip() for item in (organizations or []) if item.strip()})),
+            "verticals": json.dumps(sorted({item.strip() for item in (verticals or []) if item.strip()})),
         }
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO projects (name, project_type, description, target_issue_id, default_agent, platform_context)
-                VALUES (:name, :project_type, :description, :target_issue_id, :default_agent, :platform_context)
+                INSERT INTO projects (name, project_type, description, target_issue_id, default_agent, platform_context, organizations, verticals)
+                VALUES (:name, :project_type, :description, :target_issue_id, :default_agent, :platform_context, :organizations, :verticals)
                 ON CONFLICT(name) DO UPDATE SET
                     project_type = excluded.project_type,
                     description = excluded.description,
                     target_issue_id = excluded.target_issue_id,
                     default_agent = excluded.default_agent,
                     platform_context = excluded.platform_context,
+                    organizations = excluded.organizations,
+                    verticals = excluded.verticals,
                     updated_at = CURRENT_TIMESTAMP
                 """,
                 payload,
             )
             row = conn.execute(
-                "SELECT id, name, project_type, description, target_issue_id, default_agent, platform_context, created_at, updated_at FROM projects WHERE name = ?",
+                "SELECT id, name, project_type, description, target_issue_id, default_agent, platform_context, organizations, verticals, created_at, updated_at FROM projects WHERE name = ?",
                 (payload["name"],),
             ).fetchone()
-        return dict(row) if row else payload
+        return self._decode_project_row(row) or payload
 
     def list_project_documents(self, project_id: int) -> list[dict[str, Any]]:
         with self._connect() as conn:
@@ -971,6 +1009,8 @@ class SessionStore:
             f"Target issue ID: {project.get('target_issue_id', '')}",
             f"Assigned agent: {project.get('default_agent', '')}",
             f"Platform context: {project.get('platform_context', '')}",
+            f"Organizations: {', '.join(project.get('organizations', []))}",
+            f"Verticals: {', '.join(project.get('verticals', []))}",
         ]
         for doc in docs:
             if doc.get("content", "").strip():
@@ -992,7 +1032,11 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, name, whatsapp_phone, linkedin_url, title, team, role_mode, vertical, expertise, notes,
+                SELECT id, name,
+                       CASE WHEN whatsapp_phone LIKE 'contact:%' THEN '' ELSE whatsapp_phone END AS whatsapp_phone,
+                       email,
+                       COALESCE(NULLIF(linkedin_content, ''), linkedin_url, '') AS linkedin_content,
+                       title, organization, team, role_mode, vertical, expertise, notes,
                        created_at, updated_at
                 FROM sme_profiles
                 ORDER BY updated_at DESC, name ASC
@@ -1004,7 +1048,11 @@ class SessionStore:
         with self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT id, name, whatsapp_phone, linkedin_url, title, team, role_mode, vertical, expertise, notes,
+                SELECT id, name,
+                       CASE WHEN whatsapp_phone LIKE 'contact:%' THEN '' ELSE whatsapp_phone END AS whatsapp_phone,
+                       email,
+                       COALESCE(NULLIF(linkedin_content, ''), linkedin_url, '') AS linkedin_content,
+                       title, organization, team, role_mode, vertical, expertise, notes,
                        created_at, updated_at
                 FROM sme_profiles
                 WHERE id = ?
@@ -1036,8 +1084,12 @@ class SessionStore:
             row = conn.execute(
                 """
                 SELECT ps.id, ps.project_id, ps.sme_profile_id, ps.scope, ps.notes, ps.created_at, ps.updated_at,
-                       sp.name, sp.whatsapp_phone, sp.linkedin_url, sp.title, sp.team, sp.role_mode, sp.vertical,
-                       sp.expertise
+                       sp.name,
+                       CASE WHEN sp.whatsapp_phone LIKE 'contact:%' THEN '' ELSE sp.whatsapp_phone END AS whatsapp_phone,
+                       sp.email,
+                       COALESCE(NULLIF(sp.linkedin_content, ''), sp.linkedin_url, '') AS linkedin_content,
+                       sp.title, sp.organization, sp.team, sp.role_mode, sp.vertical,
+                       sp.expertise, sp.notes
                 FROM project_smes ps
                 JOIN sme_profiles sp ON sp.id = ps.sme_profile_id
                 WHERE ps.project_id = ? AND ps.sme_profile_id = ?
@@ -1051,8 +1103,12 @@ class SessionStore:
             rows = conn.execute(
                 """
                 SELECT ps.id AS project_sme_id, ps.project_id, ps.scope, ps.notes, ps.created_at, ps.updated_at,
-                       sp.id, sp.name, sp.whatsapp_phone, sp.linkedin_url, sp.title, sp.team, sp.role_mode, sp.vertical,
-                       sp.expertise
+                       sp.id, sp.name,
+                       CASE WHEN sp.whatsapp_phone LIKE 'contact:%' THEN '' ELSE sp.whatsapp_phone END AS whatsapp_phone,
+                       sp.email,
+                       COALESCE(NULLIF(sp.linkedin_content, ''), sp.linkedin_url, '') AS linkedin_content,
+                       sp.title, sp.organization, sp.team, sp.role_mode, sp.vertical,
+                       sp.expertise, sp.notes
                 FROM project_smes ps
                 JOIN sme_profiles sp ON sp.id = ps.sme_profile_id
                 WHERE ps.project_id = ?
@@ -1066,7 +1122,7 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT p.id, p.name, p.project_type, p.description, p.target_issue_id, p.default_agent, p.platform_context, p.created_at, p.updated_at
+                SELECT p.id, p.name, p.project_type, p.description, p.target_issue_id, p.default_agent, p.platform_context, p.organizations, p.verticals, p.created_at, p.updated_at
                 FROM project_smes ps
                 JOIN projects p ON p.id = ps.project_id
                 WHERE ps.sme_profile_id = ?
@@ -1074,13 +1130,81 @@ class SessionStore:
                 """,
                 (sme_profile_id,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [self._decode_project_row(row) for row in rows if row]
+
+    def delete_project(self, project_id: int) -> dict[str, Any]:
+        project = self.get_project(project_id)
+        if not project:
+            return {"deleted": False, "project_id": project_id, "deleted_smes": [], "retained_smes": []}
+
+        project_smes = self.list_project_smes(project_id)
+        deleted_smes: list[int] = []
+        retained_smes: list[int] = []
+
+        with self._connect() as conn:
+            artifact_ids = [
+                row["id"]
+                for row in conn.execute(
+                    "SELECT id FROM project_artifacts WHERE project_id = ?",
+                    (project_id,),
+                ).fetchall()
+            ]
+            session_ids = [
+                row["id"]
+                for row in conn.execute(
+                    "SELECT id FROM discovery_sessions WHERE project_id = ?",
+                    (project_id,),
+                ).fetchall()
+            ]
+
+            for artifact_id in artifact_ids:
+                conn.execute("DELETE FROM artifact_review_feedback WHERE artifact_id = ?", (artifact_id,))
+
+            if session_ids:
+                placeholders = ",".join("?" for _ in session_ids)
+                conn.execute(f"DELETE FROM session_messages WHERE session_id IN ({placeholders})", session_ids)
+
+            conn.execute("DELETE FROM knowledge_entries WHERE project_id = ?", (project_id,))
+            conn.execute("DELETE FROM project_documents WHERE project_id = ?", (project_id,))
+            conn.execute("DELETE FROM project_artifacts WHERE project_id = ?", (project_id,))
+            conn.execute("DELETE FROM discovery_sessions WHERE project_id = ?", (project_id,))
+            conn.execute("DELETE FROM whatsapp_sessions WHERE project_id = ?", (project_id,))
+
+            for profile in project_smes:
+                sme_id = int(profile["id"])
+                conn.execute(
+                    "DELETE FROM project_smes WHERE project_id = ? AND sme_profile_id = ?",
+                    (project_id, sme_id),
+                )
+                membership_count = conn.execute(
+                    "SELECT COUNT(*) AS count FROM project_smes WHERE sme_profile_id = ?",
+                    (sme_id,),
+                ).fetchone()["count"]
+                if membership_count == 0:
+                    conn.execute("DELETE FROM sme_profiles WHERE id = ?", (sme_id,))
+                    deleted_smes.append(sme_id)
+                else:
+                    retained_smes.append(sme_id)
+
+            conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+
+        return {
+            "deleted": True,
+            "project_id": project_id,
+            "project_name": project["name"],
+            "deleted_smes": deleted_smes,
+            "retained_smes": retained_smes,
+        }
 
     def get_sme_by_phone(self, phone: str) -> Optional[dict[str, Any]]:
         with self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT id, name, whatsapp_phone, linkedin_url, title, team, role_mode, vertical, expertise, notes,
+                SELECT id, name,
+                       CASE WHEN whatsapp_phone LIKE 'contact:%' THEN '' ELSE whatsapp_phone END AS whatsapp_phone,
+                       email,
+                       COALESCE(NULLIF(linkedin_content, ''), linkedin_url, '') AS linkedin_content,
+                       title, organization, team, role_mode, vertical, expertise, notes,
                        created_at, updated_at
                 FROM sme_profiles
                 WHERE whatsapp_phone = ?
@@ -1097,7 +1221,9 @@ class SessionStore:
             corpus = " ".join(
                 [
                     profile.get("name", ""),
+                    profile.get("email", ""),
                     profile.get("title", ""),
+                    profile.get("organization", ""),
                     profile.get("team", ""),
                     profile.get("role_mode", ""),
                     profile.get("vertical", ""),
@@ -1130,8 +1256,10 @@ class SessionStore:
         *,
         name: str,
         whatsapp_phone: str,
-        linkedin_url: str = "",
+        email: str = "",
+        linkedin_content: str = "",
         title: str = "",
+        organization: str = "",
         team: str = "",
         role_mode: str = "product",
         vertical: str = "",
@@ -1140,9 +1268,11 @@ class SessionStore:
     ) -> dict[str, Any]:
         payload = {
             "name": name.strip(),
-            "whatsapp_phone": whatsapp_phone.strip(),
-            "linkedin_url": linkedin_url.strip(),
+            "whatsapp_phone": whatsapp_phone.strip() or f"contact:{email.strip().lower()}",
+            "email": email.strip().lower(),
+            "linkedin_content": linkedin_content.strip(),
             "title": title.strip(),
+            "organization": organization.strip(),
             "team": team.strip(),
             "role_mode": role_mode.strip() or "product",
             "vertical": vertical.strip(),
@@ -1153,12 +1283,14 @@ class SessionStore:
             conn.execute(
                 """
                 INSERT INTO sme_profiles
-                (name, whatsapp_phone, linkedin_url, title, team, role_mode, vertical, expertise, notes)
-                VALUES (:name, :whatsapp_phone, :linkedin_url, :title, :team, :role_mode, :vertical, :expertise, :notes)
+                (name, whatsapp_phone, email, linkedin_content, title, organization, team, role_mode, vertical, expertise, notes)
+                VALUES (:name, :whatsapp_phone, :email, :linkedin_content, :title, :organization, :team, :role_mode, :vertical, :expertise, :notes)
                 ON CONFLICT(whatsapp_phone) DO UPDATE SET
                     name = excluded.name,
-                    linkedin_url = excluded.linkedin_url,
+                    email = excluded.email,
+                    linkedin_content = excluded.linkedin_content,
                     title = excluded.title,
+                    organization = excluded.organization,
                     team = excluded.team,
                     role_mode = excluded.role_mode,
                     vertical = excluded.vertical,

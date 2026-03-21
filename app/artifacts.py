@@ -99,6 +99,76 @@ def build_artifact_content(workspace: dict[str, Any], artifact_type: str) -> str
         ]
         return "\n".join(sections).strip()
 
+    if artifact_type == "sow":
+        sections = [
+            f"# {project['name']} SOW Draft",
+            "",
+            "## Scope overview",
+            project["description"] or "No scope statement captured yet.",
+            "",
+            _render_sections(
+                "Requested scope",
+                [entry["title"] for entry in grouped_knowledge.get("workflow", [])]
+                + [entry["title"] for entry in grouped_knowledge.get("business_rule", [])],
+            ),
+            "",
+            _render_sections(
+                "Constraints and dependencies",
+                [entry["title"] for entry in grouped_knowledge.get("constraint", [])]
+                + [entry["title"] for entry in grouped_knowledge.get("dependency", [])],
+            ),
+            "",
+            _render_sections("Discovery evidence", session_lines + source_lines),
+        ]
+        return "\n".join(sections).strip()
+
+    if artifact_type == "discovery_summary":
+        sections = [
+            f"# {project['name']} Discovery Summary",
+            "",
+            "## Project summary",
+            project["description"] or "No discovery summary captured yet.",
+            "",
+            _render_sections("Sessions completed", session_lines),
+            "",
+            _render_sections(
+                "Key findings",
+                [f"{entry['entry_type']}: {entry['title']}" for entry in knowledge[:8]],
+            ),
+            "",
+            _render_sections("Source materials", source_lines),
+        ]
+        return "\n".join(sections).strip()
+
+    if artifact_type == "change_request_summary":
+        sections = [
+            f"# {project['name']} Change Request Summary",
+            "",
+            "## Business need",
+            project["description"] or "No business need captured yet.",
+            "",
+            "## Target issue",
+            project.get("target_issue_id") or "No target issue ID captured.",
+            "",
+            _render_sections(
+                "Requested change",
+                [f"{entry['title']}: {entry['content']}".strip(": ") for entry in grouped_knowledge.get("workflow", [])],
+            ),
+            "",
+            _render_sections(
+                "Constraints and dependencies",
+                [f"{entry['title']}: {entry['content']}".strip(": ")
+                 for entry in grouped_knowledge.get("constraint", []) + grouped_knowledge.get("dependency", [])],
+            ),
+            "",
+            _render_sections(
+                "Acceptance and open questions",
+                [f"{entry['title']}: {entry['content']}".strip(": ")
+                 for entry in grouped_knowledge.get("business_rule", []) + grouped_knowledge.get("open_question", [])],
+            ),
+        ]
+        return "\n".join(sections).strip()
+
     if artifact_type == "epics":
         epic_lines = [
             f"Epic candidate: {entry['title']}"

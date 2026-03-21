@@ -10,15 +10,16 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL_ROOT = ROOT / "business-case-interviewer"
 
 ROLE_FILES = {
-    "product": "## Product leader",
-    "game_designer": "## Game designer",
-    "table_games": "## Table games SME",
-    "cage_operations": "## Cage operations SME",
-    "finance": "## Finance or accounting SME",
-    "compliance": "## Compliance or risk SME",
-    "marketing": "## Marketing or player experience SME",
     "analytics": "## Analytics SME",
     "architecture": "## Engineering or architecture SME",
+    "cage_operations": "## Cage operations SME",
+    "compliance": "## Compliance or risk SME",
+    "finance": "## Finance or accounting SME",
+    "game_designer": "## Game designer",
+    "marketing": "## Marketing or player experience SME",
+    "player_development": "## Marketing or player experience SME",
+    "product": "## Product leader",
+    "table_games": "## Table games SME",
     "qe": "## QE or support SME",
 }
 
@@ -92,7 +93,7 @@ class ExpertAgent:
             "Question framework:",
             self.question_framework,
             "",
-            "Role mode:",
+            "Role:",
             role_section,
             "",
             "Source ingestion rules:",

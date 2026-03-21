@@ -28,17 +28,24 @@ export type Project = {
   target_issue_id: string
   default_agent: string
   platform_context: string
+  organizations: string[]
+  verticals: string[]
 }
 
 export type SMEProfile = {
   id: number
   name: string
+  email?: string
   title: string
+  organization?: string
   team: string
   role_mode: string
   vertical: string
   expertise: string
   whatsapp_phone: string
+  linkedin_content?: string
+  notes?: string
+  scope?: string
 }
 
 export type DiscoverySession = {
@@ -163,16 +170,55 @@ export type WorkspaceResponse = {
 }
 
 export const roleOptions = [
-  { value: 'product', label: 'Product' },
-  { value: 'game_designer', label: 'Game Designer' },
-  { value: 'table_games', label: 'Table Games' },
-  { value: 'cage_operations', label: 'Cage Operations' },
-  { value: 'finance', label: 'Finance / Accounting' },
-  { value: 'compliance', label: 'Compliance / Risk' },
-  { value: 'marketing', label: 'Marketing / Player Experience' },
   { value: 'analytics', label: 'Analytics' },
-  { value: 'architecture', label: 'Engineering / Architecture' },
+  { value: 'architecture', label: 'Architecture' },
+  { value: 'cage_operations', label: 'Cage Operations' },
+  { value: 'compliance', label: 'Compliance / Risk' },
+  { value: 'finance', label: 'Finance' },
+  { value: 'game_designer', label: 'Game Designer' },
+  { value: 'marketing', label: 'Marketing' },
+  { value: 'player_development', label: 'Player Development' },
+  { value: 'product', label: 'Product' },
   { value: 'qe', label: 'QE / Support' },
+  { value: 'table_games', label: 'Table Games' },
+] as const
+
+export const customerOrganizationOptions = [
+  'Bally’s',
+  'Boyd Gaming',
+  'Caesars Entertainment',
+  'Choctaw Casinos & Resorts',
+  'DraftKings at Casino Queen',
+  'FanDuel Casino',
+  'Golden Nugget',
+  'Hard Rock',
+  'MGM Resorts',
+  'Mohegan',
+  'Penn Entertainment',
+  'Potawatomi Casino',
+  'Seminole Gaming',
+  'Station Casinos',
+  'Wynn Resorts',
+] as const
+
+export const verticalOptions = [
+  'Cage Solutions',
+  'Data Strategy and Analytics',
+  'Game Studio',
+  'Platform',
+  'Player Development',
+  'Player Experience',
+  'Table Solutions',
+  'Third-Party Development',
+] as const
+
+export const phoneCountryOptions = [
+  { value: 'us', label: 'United States', dialCode: '+1' },
+  { value: 'ca', label: 'Canada', dialCode: '+1' },
+  { value: 'gb', label: 'United Kingdom', dialCode: '+44' },
+  { value: 'au', label: 'Australia', dialCode: '+61' },
+  { value: 'in', label: 'India', dialCode: '+91' },
+  { value: 'other', label: 'Other International', dialCode: '+' },
 ] as const
 
 export const navItems: Array<{ key: NavKey; label: string }> = [
@@ -193,6 +239,19 @@ export const defaultProjectSeed = {
   default_agent: 'Expert Agent',
   platform_context:
     'Perfect Pay platform context. Keep the conversation business-led, use casino-native language, and connect discovery back to workflows, controls, dependencies, and operator impact.',
+  organizations: ['Caesars Entertainment'],
+  verticals: ['Game Studio', 'Platform'],
+}
+
+export const emptyProjectSeed = {
+  name: '',
+  project_type: 'full_discovery' as const,
+  description: '',
+  target_issue_id: '',
+  default_agent: 'Expert Agent',
+  platform_context: '',
+  organizations: [],
+  verticals: [],
 }
 
 export const projectTypeOptions = [
@@ -237,6 +296,8 @@ export const defaultKnowledgeSeed = [
 export const defaultArtifactSeed = [
   { artifact_type: 'brief', title: 'Product brief draft', content: 'Executive-level summary tied to the current knowledge model.' },
   { artifact_type: 'prd', title: 'PRD draft', content: 'Structured requirements that can evolve as discovery continues.' },
+  { artifact_type: 'sow', title: 'SOW draft', content: 'Scope-of-work style summary for downstream planning and alignment.' },
+  { artifact_type: 'discovery_summary', title: 'Discovery summary', content: 'Structured discovery recap tied to sessions, SMEs, and source evidence.' },
   { artifact_type: 'epics', title: 'Epics and stories', content: 'PM-triggered decomposition view for engineering and QE handoff.' },
   { artifact_type: 'stories', title: 'User stories', content: 'Structured story draft generated from the current project knowledge model.' },
   { artifact_type: 'acceptance_criteria', title: 'Acceptance criteria', content: 'Acceptance-ready detail generated from the current project knowledge model.' },
@@ -246,6 +307,20 @@ export const defaultArtifactSeed = [
   { artifact_type: 'traceability_matrix', title: 'Requirement to test traceability', content: 'Links between requirements and candidate test coverage.' },
   { artifact_type: 'test_gaps', title: 'Test readiness gaps', content: 'Known QE automation and testability gaps that still need attention.' },
 ]
+
+export function standardArtifactSeed(projectType: Project['project_type']) {
+  if (projectType === 'change_request_discovery') {
+    return [
+      ...defaultArtifactSeed,
+      {
+        artifact_type: 'change_request_summary',
+        title: 'Change request summary',
+        content: 'Structured change request content suitable for Jira intake or issue update.',
+      },
+    ]
+  }
+  return defaultArtifactSeed
+}
 
 export const defaultDocumentSeed = [
   { title: 'Progressive design notes', source_type: 'notes', content: 'Initial game design thinking and operating concerns from early discussions.' },
