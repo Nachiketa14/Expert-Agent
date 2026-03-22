@@ -25,6 +25,11 @@ export type Project = {
   name: string
   project_type: 'full_discovery' | 'change_request_discovery'
   description: string
+  creator: string
+  collaborators: string[]
+  plan_id: string
+  confluence_page_url: string
+  cr_id: string
   target_issue_id: string
   default_agent: string
   platform_context: string
@@ -34,6 +39,7 @@ export type Project = {
 
 export type SMEProfile = {
   id: number
+  project_sme_id?: number
   name: string
   email?: string
   title: string
@@ -53,6 +59,7 @@ export type DiscoverySession = {
   project_id: number
   sme_profile_id: number | null
   title: string
+  session_timestamp?: string
   interaction_mode: string
   channel_type?: string
   status: string
@@ -101,6 +108,7 @@ export type Artifact = {
   review_status?: string
   generation_status?: string
   refresh_note?: string
+  target_url?: string
   last_generated_at?: string | null
 }
 
@@ -110,6 +118,11 @@ export type SourceDocument = {
   title: string
   source_type: string
   content: string
+  file_name?: string
+  mime_type?: string
+  storage_path?: string
+  created_at?: string
+  updated_at?: string
 }
 
 export type ContextManifest = {
@@ -203,14 +216,24 @@ export const customerOrganizationOptions = [
 
 export const verticalOptions = [
   'Cage Solutions',
-  'Data Strategy and Analytics',
+  'Data Products',
   'Game Studio',
+  'Marketing',
   'Platform',
   'Player Development',
   'Player Experience',
   'Table Solutions',
   'Third-Party Development',
 ] as const
+
+export const verticalToneMap: Record<string, { background: string; border: string; text: string }> = {
+  'Table Solutions': { background: '#fbe4e7', border: '#A32136', text: '#7d1a2a' },
+  'Cage Solutions': { background: '#fff4bf', border: '#d4b106', text: '#6b5a00' },
+  'Data Products': { background: '#e5f0ff', border: '#3d70b2', text: '#1f4b99' },
+  'Game Studio': { background: '#defbe6', border: '#24a148', text: '#176a2b' },
+  Marketing: { background: '#f6ebff', border: '#8a3ffc', text: '#6929c4' },
+  Platform: { background: '#e0e0e0', border: '#8d8d8d', text: '#525252' },
+}
 
 export const phoneCountryOptions = [
   { value: 'us', label: 'United States', dialCode: '+1' },
@@ -225,8 +248,8 @@ export const navItems: Array<{ key: NavKey; label: string }> = [
   { key: 'overview', label: 'Project Overview' },
   { key: 'smes', label: 'SMEs' },
   { key: 'sessions', label: 'Sessions' },
-  { key: 'knowledge', label: 'Knowledge Model' },
   { key: 'outputs', label: 'Outputs' },
+  { key: 'knowledge', label: 'Knowledge Base' },
   { key: 'sources', label: 'Source Materials' },
 ]
 
@@ -235,18 +258,28 @@ export const defaultProjectSeed = {
   project_type: 'full_discovery' as const,
   description:
     'Discovery workspace for the next iteration of the progressive application, with PM-led setup and SME-driven sessions.',
+  creator: '',
+  collaborators: [],
+  plan_id: '',
+  confluence_page_url: '',
+  cr_id: '',
   target_issue_id: '',
   default_agent: 'Expert Agent',
   platform_context:
     'Perfect Pay platform context. Keep the conversation business-led, use casino-native language, and connect discovery back to workflows, controls, dependencies, and operator impact.',
   organizations: ['Caesars Entertainment'],
-  verticals: ['Game Studio', 'Platform'],
+  verticals: ['Game Studio'],
 }
 
 export const emptyProjectSeed = {
   name: '',
   project_type: 'full_discovery' as const,
   description: '',
+  creator: '',
+  collaborators: [],
+  plan_id: '',
+  confluence_page_url: '',
+  cr_id: '',
   target_issue_id: '',
   default_agent: 'Expert Agent',
   platform_context: '',
@@ -294,31 +327,16 @@ export const defaultKnowledgeSeed = [
 ]
 
 export const defaultArtifactSeed = [
-  { artifact_type: 'brief', title: 'Product brief draft', content: 'Executive-level summary tied to the current knowledge model.' },
+  { artifact_type: 'executive_summary', title: 'Executive summary', content: 'Leadership-facing summary tied to the current knowledge model.' },
+  { artifact_type: 'product_brief', title: 'Product brief', content: 'Product brief tied to the current knowledge model and discovery evidence.' },
   { artifact_type: 'prd', title: 'PRD draft', content: 'Structured requirements that can evolve as discovery continues.' },
-  { artifact_type: 'sow', title: 'SOW draft', content: 'Scope-of-work style summary for downstream planning and alignment.' },
-  { artifact_type: 'discovery_summary', title: 'Discovery summary', content: 'Structured discovery recap tied to sessions, SMEs, and source evidence.' },
-  { artifact_type: 'epics', title: 'Epics and stories', content: 'PM-triggered decomposition view for engineering and QE handoff.' },
-  { artifact_type: 'stories', title: 'User stories', content: 'Structured story draft generated from the current project knowledge model.' },
-  { artifact_type: 'acceptance_criteria', title: 'Acceptance criteria', content: 'Acceptance-ready detail generated from the current project knowledge model.' },
-  { artifact_type: 'quality_flags', title: 'Requirement quality flags', content: 'Known gaps, assumptions, and issues that should be reviewed before testing.' },
-  { artifact_type: 'test_scenarios', title: 'Test scenarios', content: 'QE-oriented scenario coverage generated from current stories and requirements.' },
-  { artifact_type: 'test_cases', title: 'Test cases', content: 'Structured test cases generated from current stories, rules, and acceptance criteria.' },
-  { artifact_type: 'traceability_matrix', title: 'Requirement to test traceability', content: 'Links between requirements and candidate test coverage.' },
-  { artifact_type: 'test_gaps', title: 'Test readiness gaps', content: 'Known QE automation and testability gaps that still need attention.' },
+  { artifact_type: 'sow', title: 'SOW document', content: 'Scope-of-work style summary for downstream planning and alignment.' },
+  { artifact_type: 'epics', title: 'Epics', content: 'PM-triggered epic summary generated from the current project knowledge model.' },
+  { artifact_type: 'epics_stories_ac', title: 'Epics + stories + AC', content: 'Combined epics, user stories, and acceptance criteria package for engineering and QE handoff.' },
 ]
 
 export function standardArtifactSeed(projectType: Project['project_type']) {
-  if (projectType === 'change_request_discovery') {
-    return [
-      ...defaultArtifactSeed,
-      {
-        artifact_type: 'change_request_summary',
-        title: 'Change request summary',
-        content: 'Structured change request content suitable for Jira intake or issue update.',
-      },
-    ]
-  }
+  void projectType
   return defaultArtifactSeed
 }
 

@@ -32,6 +32,8 @@ type SettingsDrawerProps = {
   twilioToken: string
   openAiStatus: ServiceStatus
   twilioStatus: ServiceStatus
+  serverOpenAiAvailable: boolean
+  localOpenAiKeyPresent: boolean
   projects: Project[]
   selectedProjectId: number | null
   projectName: string
@@ -114,6 +116,14 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
           {tab === 0 ? (
             <Stack spacing={2}>
               <Chip label={props.openAiStatus.text} color={chipColor(props.openAiStatus.state)} size="small" />
+              <Stack spacing={0.75}>
+                <Typography variant="body2" color="text.secondary">
+                  PM/browser key: {props.localOpenAiKeyPresent ? 'Present' : 'Missing'}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Server key: {props.serverOpenAiAvailable ? 'Configured' : 'Not configured'}
+                </Typography>
+              </Stack>
               <TextField
                 label="Secret key"
                 type="password"

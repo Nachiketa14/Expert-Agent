@@ -5,7 +5,7 @@
 The Expert Agent app now has a single primary web runtime:
 
 - FastAPI serves the API and channel webhooks
-- the Carbon frontend is built into `frontend/dist`
+- the Material frontend is built into `frontend/dist`
 - when `frontend/dist/index.html` exists, FastAPI serves the frontend bundle directly
 
 If the frontend bundle is not present, the backend serves a small fallback page that tells the operator how to start the Vite dev server or build the frontend.
@@ -18,6 +18,13 @@ Use [.env.example](/Users/carolynmoore/Library/CloudStorage/OneDrive-WalkerDigit
 - `TWILIO_AUTH_TOKEN`
 - `TWILIO_ACCOUNT_SID`
 - `TWILIO_ACCOUNT_AUTH_TOKEN`
+- `JIRA_BASE_URL`
+- `JIRA_EMAIL`
+- `JIRA_API_TOKEN`
+- `JIRA_CUSTOMER_FIELD_ID`
+- `CONFLUENCE_BASE_URL`
+- `CONFLUENCE_EMAIL`
+- `CONFLUENCE_API_TOKEN`
 - `WHATSAPP_HISTORY_LIMIT`
 
 ## Docker

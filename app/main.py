@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import mimetypes
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -12,12 +14,14 @@ from pydantic import BaseModel, Field
 from app.agent import ExpertAgent
 from app.artifacts import build_artifact_content
 from app.config import settings
+from app.confluence_publish import create_artifact_page_in_confluence, extract_confluence_target, publish_artifact_to_confluence
 from app.cpr import run_cpr
 from app.decomposition import build_decomposition_package
 from app.ingestion import AUDIO_EXTENSIONS, extract_upload_text, transcribe_audio_bytes
+from app.jira_publish import publish_change_request_to_jira, validate_jira_issue_access
 from app.retrieval import project_context_manifest, query_project_context
 from app.review_rubric import rubric_payload
-from app.session_store import SessionStore
+from app.session_store import SessionStore, UPLOADS_DIR
 from app.testing import build_testing_package
 from app.whatsapp import handle_whatsapp_webhook
 
@@ -29,6 +33,13 @@ WHATSAPP_OPENAI_API_KEY = settings.openai_api_key
 TWILIO_AUTH_TOKEN = settings.twilio_auth_token
 TWILIO_ACCOUNT_SID = settings.twilio_account_sid
 TWILIO_ACCOUNT_AUTH_TOKEN = settings.twilio_account_auth_token
+JIRA_BASE_URL = settings.jira_base_url
+JIRA_EMAIL = settings.jira_email
+JIRA_API_TOKEN = settings.jira_api_token
+JIRA_CUSTOMER_FIELD_ID = settings.jira_customer_field_id
+CONFLUENCE_BASE_URL = settings.confluence_base_url
+CONFLUENCE_EMAIL = settings.confluence_email
+CONFLUENCE_API_TOKEN = settings.confluence_api_token
 WHATSAPP_HISTORY_LIMIT = settings.whatsapp_history_limit
 
 
@@ -57,6 +68,7 @@ class TwilioTestRequest(BaseModel):
 
 
 class SMEProfileRequest(BaseModel):
+    id: Optional[int] = None
     name: str
     whatsapp_phone: str = ""
     email: str = ""
@@ -86,6 +98,11 @@ class ProjectRequest(BaseModel):
     name: str
     project_type: str = "full_discovery"
     description: str = ""
+    creator: str = ""
+    collaborators: list[str] = Field(default_factory=list)
+    plan_id: str = ""
+    confluence_page_url: str = ""
+    cr_id: str = ""
     target_issue_id: str = ""
     default_agent: str = "Expert Agent"
     platform_context: str = ""
@@ -94,14 +111,49 @@ class ProjectRequest(BaseModel):
 
 
 class ProjectDocumentRequest(BaseModel):
+    document_id: Optional[int] = None
     title: str
     source_type: str = "uploaded"
     content: str
 
 
+def _store_upload_file(upload: UploadFile) -> tuple[str, str, str]:
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    suffix = Path(upload.filename or "").suffix
+    stored_name = f"{uuid.uuid4().hex}{suffix}"
+    stored_path = UPLOADS_DIR / stored_name
+    upload.file.seek(0)
+    stored_path.write_bytes(upload.file.read())
+    mime_type = upload.content_type or mimetypes.guess_type(upload.filename or "")[0] or "application/octet-stream"
+    return upload.filename or stored_name, mime_type, str(stored_path)
+
+
+def _remove_document_file(document: dict[str, object] | None) -> None:
+    if not document:
+        return
+    storage_path = str(document.get("storage_path") or "").strip()
+    if not storage_path:
+        return
+    path = Path(storage_path)
+    if path.exists():
+        path.unlink()
+
+
+def _build_artifact_content(artifact_type: str, workspace: dict[str, object], api_key: str) -> str:
+    synthesis_key = api_key.strip() or settings.openai_api_key
+    if synthesis_key:
+        return agent.synthesize_artifact(
+            api_key=synthesis_key,
+            artifact_type=artifact_type,
+            workspace=workspace,
+        )
+    return build_artifact_content(workspace, artifact_type)
+
+
 class DiscoverySessionRequest(BaseModel):
     project_id: int
     title: str
+    session_timestamp: str = ""
     interaction_mode: str = "async"
     channel_type: str = "web"
     channel_key: str = ""
@@ -136,10 +188,22 @@ class ArtifactRequest(BaseModel):
     review_status: str = "draft"
     generation_status: str = "stale"
     refresh_note: str = ""
+    target_url: str = ""
 
 
 class ArtifactRefreshRequest(BaseModel):
     refresh_note: str = ""
+    target_url: str = ""
+    api_key: str = ""
+
+
+class ConfluencePublishRequest(BaseModel):
+    page_url: str
+    api_key: str = ""
+
+
+class ArtifactTargetUrlRequest(BaseModel):
+    target_url: str = ""
 
 
 class ArtifactReviewRequest(BaseModel):
@@ -165,6 +229,14 @@ class ArtifactReviewFeedbackRequest(BaseModel):
 
 class TestingPackageRequest(BaseModel):
     refresh_note: str = ""
+
+
+class JiraPublishRequest(BaseModel):
+    pass
+
+
+class JiraValidateRequest(BaseModel):
+    pass
 
 
 class CPRRequest(BaseModel):
@@ -290,8 +362,19 @@ def upsert_sme(request: SMEProfileRequest) -> dict[str, object]:
         raise HTTPException(status_code=400, detail="Vertical is required.")
     if not request.expertise.strip():
         raise HTTPException(status_code=400, detail="Expertise is required.")
-    profile = session_store.upsert_sme(**request.model_dump())
+    payload = request.model_dump()
+    payload["profile_id"] = payload.pop("id", None)
+    profile = session_store.upsert_sme(**payload)
     return {"profile": profile}
+
+
+@app.delete("/api/projects/{project_id}/smes/{sme_profile_id}")
+def delete_project_sme(project_id: int, sme_profile_id: int) -> dict[str, object]:
+    if not session_store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if not session_store.get_sme_by_id(sme_profile_id):
+        raise HTTPException(status_code=404, detail="SME not found.")
+    return session_store.delete_project_sme(project_id, sme_profile_id)
 
 
 @app.post("/api/smes/recommend")
@@ -380,13 +463,96 @@ def add_project_document(project_id: int, request: ProjectDocumentRequest) -> di
         raise HTTPException(status_code=400, detail="Document title is required.")
     if not request.content.strip():
         raise HTTPException(status_code=400, detail="Document content is required.")
-    document = session_store.add_project_document(
-        project_id=project_id,
-        title=request.title,
-        source_type=request.source_type,
-        content=request.content,
-    )
+    if request.document_id:
+        existing = session_store.get_project_document(request.document_id)
+        if not existing or int(existing["project_id"]) != project_id:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        document = session_store.update_project_document(
+            request.document_id,
+            title=request.title,
+            source_type=request.source_type,
+            content=request.content,
+            file_name=existing.get("file_name", ""),
+            mime_type=existing.get("mime_type", ""),
+            storage_path=existing.get("storage_path", ""),
+        )
+    else:
+        document = session_store.add_project_document(
+            project_id=project_id,
+            title=request.title,
+            source_type=request.source_type,
+            content=request.content,
+        )
     return {"document": document}
+
+
+@app.post("/api/projects/{project_id}/documents/upload")
+async def add_uploaded_project_document(
+    project_id: int,
+    file: UploadFile = File(...),
+    title: str = Form(""),
+    source_type: str = Form("uploaded_document"),
+    content: str = Form(""),
+    document_id: Optional[int] = Form(None),
+) -> dict[str, object]:
+    if not session_store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    file_name, mime_type, storage_path = _store_upload_file(file)
+    document_title = title.strip() or Path(file_name).stem
+    document_content = content.strip() or extract_upload_text(file)
+    if document_id:
+        existing = session_store.get_project_document(document_id)
+        if not existing or int(existing["project_id"]) != project_id:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        _remove_document_file(existing)
+        document = session_store.update_project_document(
+            document_id,
+            title=document_title,
+            source_type=source_type,
+            content=document_content,
+            file_name=file_name,
+            mime_type=mime_type,
+            storage_path=storage_path,
+        )
+    else:
+        document = session_store.add_project_document(
+            project_id=project_id,
+            title=document_title,
+            source_type=source_type,
+            content=document_content,
+            file_name=file_name,
+            mime_type=mime_type,
+            storage_path=storage_path,
+        )
+    return {"document": document}
+
+
+@app.delete("/api/documents/{document_id}")
+def delete_project_document(document_id: int) -> dict[str, object]:
+    document = session_store.get_project_document(document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    _remove_document_file(document)
+    return session_store.delete_project_document(document_id)
+
+
+@app.get("/api/documents/{document_id}/file")
+def get_project_document_file(document_id: int):
+    document = session_store.get_project_document(document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    storage_path = str(document.get("storage_path") or "").strip()
+    if not storage_path:
+        raise HTTPException(status_code=404, detail="No uploaded file is stored for this source material.")
+    path = Path(storage_path)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Stored file is no longer available.")
+    return FileResponse(
+        path,
+        media_type=str(document.get("mime_type") or None),
+        filename=str(document.get("file_name") or path.name),
+        content_disposition_type="inline",
+    )
 
 
 @app.post("/api/sessions")
@@ -403,6 +569,13 @@ def get_discovery_session(session_id: int) -> dict[str, object]:
     if not session:
         raise HTTPException(status_code=404, detail="Session not found.")
     return {"session": session}
+
+
+@app.delete("/api/sessions/{session_id}")
+def delete_discovery_session(session_id: int) -> dict[str, object]:
+    if not session_store.get_discovery_session_detail(session_id):
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return session_store.delete_discovery_session(session_id)
 
 
 @app.post("/api/knowledge")
@@ -425,6 +598,13 @@ def add_artifact(request: ArtifactRequest) -> dict[str, object]:
     return {"artifact": artifact}
 
 
+@app.delete("/api/artifacts/{artifact_id}")
+def delete_artifact(artifact_id: int) -> dict[str, object]:
+    if not session_store.get_project_artifact(artifact_id):
+        raise HTTPException(status_code=404, detail="Artifact not found.")
+    return session_store.delete_project_artifact(artifact_id)
+
+
 @app.post("/api/artifacts/{artifact_id}/refresh")
 def refresh_artifact(artifact_id: int, request: ArtifactRefreshRequest) -> dict[str, object]:
     artifact = session_store.get_project_artifact(artifact_id)
@@ -435,14 +615,112 @@ def refresh_artifact(artifact_id: int, request: ArtifactRefreshRequest) -> dict[
     if not workspace:
         raise HTTPException(status_code=404, detail="Project not found.")
 
-    content = build_artifact_content(workspace, artifact["artifact_type"])
+    content = _build_artifact_content(artifact["artifact_type"], workspace, request.api_key)
     updated = session_store.update_project_artifact(
         artifact_id,
         content=content,
         review_status="needs_review",
         generation_status="current",
         refresh_note=request.refresh_note,
+        target_url=request.target_url,
         mark_generated=True,
+    )
+    return {"artifact": updated}
+
+
+@app.post("/api/artifacts/{artifact_id}/publish/confluence")
+async def publish_artifact_confluence(artifact_id: int, request: ConfluencePublishRequest) -> dict[str, object]:
+    artifact = session_store.get_project_artifact(artifact_id)
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Artifact not found.")
+    if not request.page_url.strip():
+        raise HTTPException(status_code=400, detail="A Confluence page URL is required.")
+    if not CONFLUENCE_BASE_URL or not CONFLUENCE_EMAIL or not CONFLUENCE_API_TOKEN:
+        raise HTTPException(status_code=400, detail="Confluence publish is not configured on the server.")
+    workspace = session_store.project_workspace(artifact["project_id"])
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    content = _build_artifact_content(artifact["artifact_type"], workspace, request.api_key)
+    artifact = session_store.update_project_artifact(
+        artifact_id,
+        content=content,
+        review_status="needs_review",
+        generation_status="current",
+        refresh_note="Published to Confluence from the current project knowledge model.",
+        mark_generated=True,
+    )
+
+    destination_url = request.page_url.strip()
+    saved_publish_url = artifact.get("target_url", "").strip()
+    publish_url = destination_url or saved_publish_url
+    if artifact["artifact_type"] == "prd":
+        page_title = f"PRD: {workspace['project']['name']}"
+    else:
+        page_title = f"{workspace['project']['name']} - {artifact['title']}"
+
+    try:
+        if saved_publish_url:
+            saved_target_type, _ = extract_confluence_target(saved_publish_url)
+        else:
+            saved_target_type = ""
+        if publish_url:
+            target_type, _ = extract_confluence_target(publish_url)
+            if saved_target_type == "page" and target_type != "page":
+                result = await publish_artifact_to_confluence(
+                    base_url=CONFLUENCE_BASE_URL,
+                    email=CONFLUENCE_EMAIL,
+                    api_token=CONFLUENCE_API_TOKEN,
+                    artifact=artifact,
+                    page_url=saved_publish_url,
+                )
+            elif target_type == "page":
+                result = await publish_artifact_to_confluence(
+                    base_url=CONFLUENCE_BASE_URL,
+                    email=CONFLUENCE_EMAIL,
+                    api_token=CONFLUENCE_API_TOKEN,
+                    artifact=artifact,
+                    page_url=publish_url,
+                )
+            else:
+                result = await create_artifact_page_in_confluence(
+                    base_url=CONFLUENCE_BASE_URL,
+                    email=CONFLUENCE_EMAIL,
+                    api_token=CONFLUENCE_API_TOKEN,
+                    artifact=artifact,
+                    destination_url=publish_url,
+                    page_title=page_title,
+                )
+        else:
+            result = await create_artifact_page_in_confluence(
+                base_url=CONFLUENCE_BASE_URL,
+                email=CONFLUENCE_EMAIL,
+                api_token=CONFLUENCE_API_TOKEN,
+                artifact=artifact,
+                destination_url=destination_url,
+                page_title=page_title,
+            )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=400, detail=f"Confluence publish failed: {exc.response.text}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Confluence publish failed: {exc}") from exc
+
+    updated = session_store.update_project_artifact(
+        artifact_id,
+        target_url=result.get("page_url", destination_url),
+        mark_generated=True,
+    )
+    return {"artifact": updated, "publish_result": result}
+
+
+@app.post("/api/artifacts/{artifact_id}/target-url")
+def save_artifact_target_url(artifact_id: int, request: ArtifactTargetUrlRequest) -> dict[str, object]:
+    artifact = session_store.get_project_artifact(artifact_id)
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Artifact not found.")
+    updated = session_store.update_project_artifact(
+        artifact_id,
+        target_url=request.target_url,
     )
     return {"artifact": updated}
 
@@ -495,10 +773,8 @@ def generate_decomposition(project_id: int, request: DecompositionRequest) -> di
 
     package = build_decomposition_package(workspace)
     artifact_titles = {
-        "epics": "Epics and stories",
-        "stories": "User stories",
-        "acceptance_criteria": "Acceptance criteria",
-        "quality_flags": "Requirement quality flags",
+        "epics": "Epics",
+        "epics_stories_ac": "Epics + stories + AC",
     }
     existing = {
         artifact["artifact_type"]: artifact
@@ -583,6 +859,56 @@ def generate_testing_package(project_id: int, request: TestingPackageRequest) ->
         results.append(artifact)
 
     return {"artifacts": results}
+
+
+@app.post("/api/projects/{project_id}/publish/jpd")
+async def publish_project_to_jpd(project_id: int, request: JiraPublishRequest) -> dict[str, object]:
+    workspace = session_store.project_workspace(project_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if workspace["project"].get("project_type") != "change_request_discovery":
+        raise HTTPException(status_code=400, detail="JPD publish is only supported for change request projects.")
+    if not JIRA_BASE_URL or not JIRA_EMAIL or not JIRA_API_TOKEN:
+        raise HTTPException(status_code=400, detail="Jira publish is not configured on the server.")
+    if not workspace["project"].get("plan_id") and not workspace["project"].get("target_issue_id") and not workspace["project"].get("cr_id"):
+        raise HTTPException(status_code=400, detail="A PLAN value with a Jira Product Discovery issue ID or URL is required before publish.")
+    try:
+        return await publish_change_request_to_jira(
+            base_url=JIRA_BASE_URL,
+            email=JIRA_EMAIL,
+            api_token=JIRA_API_TOKEN,
+            customer_field_id=JIRA_CUSTOMER_FIELD_ID,
+            workspace=workspace,
+        )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=400, detail=f"Jira publish failed: {exc.response.text}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Jira publish failed: {exc}") from exc
+
+
+@app.post("/api/projects/{project_id}/validate/jpd")
+async def validate_project_jpd_target(project_id: int, request: JiraValidateRequest) -> dict[str, object]:
+    workspace = session_store.project_workspace(project_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if workspace["project"].get("project_type") != "change_request_discovery":
+        raise HTTPException(status_code=400, detail="JPD validation is only supported for change request projects.")
+    if not JIRA_BASE_URL or not JIRA_EMAIL or not JIRA_API_TOKEN:
+        raise HTTPException(status_code=400, detail="Jira validation is not configured on the server.")
+    plan_value = workspace["project"].get("plan_id") or workspace["project"].get("target_issue_id") or workspace["project"].get("cr_id")
+    if not plan_value:
+        raise HTTPException(status_code=400, detail="A PLAN value with a Jira Product Discovery issue ID or URL is required before validation.")
+    try:
+        return await validate_jira_issue_access(
+            base_url=JIRA_BASE_URL,
+            email=JIRA_EMAIL,
+            api_token=JIRA_API_TOKEN,
+            issue_value=plan_value,
+        )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=400, detail=f"Jira validation failed: {exc.response.text}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Jira validation failed: {exc}") from exc
 
 
 @app.post("/api/extract")

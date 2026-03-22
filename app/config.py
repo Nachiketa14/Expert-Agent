@@ -12,11 +12,18 @@ FRONTEND_INDEX_FILE = FRONTEND_DIST_DIR / "index.html"
 
 @dataclass(frozen=True)
 class RuntimeSettings:
-    openai_api_key: str
-    twilio_auth_token: str
-    twilio_account_sid: str
-    twilio_account_auth_token: str
-    whatsapp_history_limit: int
+    openai_api_key: str = ""
+    twilio_auth_token: str = ""
+    twilio_account_sid: str = ""
+    twilio_account_auth_token: str = ""
+    jira_base_url: str = ""
+    jira_email: str = ""
+    jira_api_token: str = ""
+    jira_customer_field_id: str = ""
+    confluence_base_url: str = ""
+    confluence_email: str = ""
+    confluence_api_token: str = ""
+    whatsapp_history_limit: int = 18
     frontend_dist_dir: Path = FRONTEND_DIST_DIR
     frontend_index_file: Path = FRONTEND_INDEX_FILE
 
@@ -31,6 +38,8 @@ class RuntimeSettings:
             "server_credentials": {
                 "openai": bool(self.openai_api_key),
                 "twilio": bool(self.twilio_account_sid and self.twilio_account_auth_token),
+                "jira": bool(self.jira_base_url and self.jira_email and self.jira_api_token),
+                "confluence": bool(self.confluence_base_url and self.confluence_email and self.confluence_api_token),
             },
             "whatsapp_history_limit": self.whatsapp_history_limit,
         }
@@ -43,6 +52,13 @@ def load_runtime_settings() -> RuntimeSettings:
         twilio_auth_token=twilio_auth_token,
         twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", ""),
         twilio_account_auth_token=os.getenv("TWILIO_ACCOUNT_AUTH_TOKEN", twilio_auth_token),
+        jira_base_url=os.getenv("JIRA_BASE_URL", ""),
+        jira_email=os.getenv("JIRA_EMAIL", ""),
+        jira_api_token=os.getenv("JIRA_API_TOKEN", ""),
+        jira_customer_field_id=os.getenv("JIRA_CUSTOMER_FIELD_ID", ""),
+        confluence_base_url=os.getenv("CONFLUENCE_BASE_URL", ""),
+        confluence_email=os.getenv("CONFLUENCE_EMAIL", ""),
+        confluence_api_token=os.getenv("CONFLUENCE_API_TOKEN", ""),
         whatsapp_history_limit=int(os.getenv("WHATSAPP_HISTORY_LIMIT", "18")),
     )
 

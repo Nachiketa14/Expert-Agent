@@ -1,8 +1,6 @@
-import ChatOutlinedIcon from '@mui/icons-material/ChatOutlined'
-import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined'
-import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined'
-import HubOutlinedIcon from '@mui/icons-material/HubOutlined'
-import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined'
+import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined'
+import MicIcon from '@mui/icons-material/Mic'
+import CloseIcon from '@mui/icons-material/Close'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import {
   Alert,
@@ -12,7 +10,11 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogContent,
+  DialogTitle,
   FormControl,
+  IconButton,
   InputLabel,
   MenuItem,
   Select,
@@ -20,10 +22,15 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
+import { useState } from 'react'
 
 import {
-  projectTypeLabel,
+  customerOrganizationOptions,
+  phoneCountryOptions,
   sentenceCase,
+  standardArtifactSeed,
+  verticalToneMap,
+  verticalOptions,
   type ArtifactReviewFeedback,
   type ContextQueryResult,
   type DiscoverySessionDetail,
@@ -38,36 +45,114 @@ type WorkspacePanelProps = {
   workspace: WorkspaceResponse | null
   loadingWorkspace: boolean
   metrics: Array<{ label: string; value: string }>
+  selectedSmeId: number | null
   selectedSessionId: number | null
   selectedSessionDetail: DiscoverySessionDetail | null
   loadingSessionDetail: boolean
   refreshingArtifactId: number | null
   reviewingArtifactId: number | null
+  publishingConfluenceArtifactId: number | null
+  savingArtifactTargetUrlId: number | null
   savingArtifactReviewId: number | null
   contextQuery: string
   contextResults: ContextQueryResult[]
   loadingContextQuery: boolean
   generatingDecomposition: boolean
   generatingTestingPackage: boolean
+  validatingJpd: boolean
+  publishingJpd: boolean
   artifactReviewRubric: RubricPayload | null
   artifactReviewFeedback: Record<number, ArtifactReviewFeedback | null>
   sourceTitle: string
   sourceType: string
   sourceContent: string
   sourceReferenceLink: string
+  selectedSourceId: number | null
   savingSourceMaterial: boolean
+  creatingSession: boolean
+  newSessionTitle: string
+  newSessionMode: string
+  newSessionSmeId: number | ''
+  newSessionSummary: string
+  newSessionTopic: string
+  newSessionTimestamp: string
+  showSmeForm: boolean
+  showSessionForm: boolean
+  showSourceForm: boolean
+  editingSmeId: number | null
+  editingSessionId: number | null
+  editingSourceId: number | null
+  projectEditMode: boolean
+  recordingSupported: boolean
+  isRecordingTranscript: boolean
+  smeName: string
+  smePhoneCountry: string
+  smeWhatsappPhone: string
+  smeEmail: string
+  smeTitle: string
+  smeOrganization: string
+  smeOrganizationChoice: string
+  smeRoleMode: string
+  smeVertical: string
+  smeVerticalChoice: string
+  smeExpertise: string
+  smeNotes: string
+  smeScope: string
+  savingSme: boolean
+  onSelectSme: (smeId: number) => void
   onSelectSession: (sessionId: number) => void
-  onRefreshArtifact: (artifactId: number) => void
+  onCreateSession: () => void
+  onToggleProjectEdit: () => void
+  onBeginNewSme: () => void
+  onBeginEditSme: () => void
+  onDeleteSelectedSme: () => void
+  onCancelSmeForm: () => void
+  onBeginNewSession: () => void
+  onBeginEditSession: () => void
+  onDeleteSelectedSession: () => void
+  onCancelSessionForm: () => void
+  onBeginNewSource: () => void
+  onBeginEditSource: () => void
+  onDeleteSelectedSource: () => void
+  onCancelSourceForm: () => void
+  onChangeNewSessionTitle: (value: string) => void
+  onChangeNewSessionMode: (value: string) => void
+  onChangeNewSessionSmeId: (value: number | '') => void
+  onChangeNewSessionSummary: (value: string) => void
+  onChangeNewSessionTopic: (value: string) => void
+  onChangeNewSessionTimestamp: (value: string) => void
+  onToggleTranscriptRecording: () => void
+  onChangeSmeName: (value: string) => void
+  onChangeSmePhoneCountry: (value: string) => void
+  onChangeSmeWhatsappPhone: (value: string) => void
+  onChangeSmeEmail: (value: string) => void
+  onChangeSmeTitle: (value: string) => void
+  onChangeSmeOrganization: (value: string) => void
+  onChangeSmeOrganizationChoice: (value: string) => void
+  onChangeSmeRoleMode: (value: string) => void
+  onChangeSmeVertical: (value: string) => void
+  onChangeSmeVerticalChoice: (value: string) => void
+  onChangeSmeExpertise: (value: string) => void
+  onChangeSmeNotes: (value: string) => void
+  onChangeSmeScope: (value: string) => void
+  onSaveProjectSme: () => void
+  onRefreshArtifact: (artifactId: number, targetUrl?: string) => void
+  onPublishConfluenceArtifact: (artifactId: number, pageUrl: string) => void
+  onSaveArtifactTargetUrl: (artifactId: number, targetUrl: string) => void
+  onDeleteArtifact: (artifactId: number) => void
   onReviewArtifact: (artifactId: number, reviewStatus: string) => void
   onChangeContextQuery: (value: string) => void
   onRunContextQuery: () => void
   onGenerateDecomposition: () => void
   onGenerateTestingPackage: () => void
+  onValidateJpd: () => void
+  onPublishJpd: () => void
   onSaveArtifactReview: (artifactId: number, feedback: Omit<ArtifactReviewFeedback, 'artifact_id'>) => void
   onChangeSourceTitle: (value: string) => void
   onChangeSourceType: (value: string) => void
   onChangeSourceContent: (value: string) => void
   onChangeSourceReferenceLink: (value: string) => void
+  onSelectSource: (sourceId: number) => void
   onUploadSourceMaterial: (file: File | null) => void
   onSaveSourceMaterial: () => void
 }
@@ -82,6 +167,12 @@ function groupKnowledge(entries: KnowledgeEntry[]) {
   return Array.from(grouped.entries())
 }
 
+function generationChipColor(status?: string): 'default' | 'success' | 'info' {
+  if (status === 'current') return 'success'
+  if (status === 'refreshing') return 'info'
+  return 'default'
+}
+
 function reviewChipColor(status?: string): 'default' | 'success' | 'error' | 'warning' {
   if (status === 'confirmed') return 'success'
   if (status === 'conflicting') return 'error'
@@ -89,65 +180,66 @@ function reviewChipColor(status?: string): 'default' | 'success' | 'error' | 'wa
   return 'default'
 }
 
-function generationChipColor(status?: string): 'default' | 'success' | 'info' {
-  if (status === 'current') return 'success'
-  if (status === 'refreshing') return 'info'
-  return 'default'
+function sourceTypeLabel(value: string) {
+  if (value === 'sop') return 'SOP'
+  if (value === 'uploaded_document') return 'Uploaded document'
+  if (value === 'confluence_page') return 'Confluence page'
+  return sentenceCase(value)
 }
 
-function artifactFeedbackDraft(feedback: ArtifactReviewFeedback | null | undefined) {
-  return {
-    reviewer_name: feedback?.reviewer_name ?? '',
-    business_clarity: feedback?.business_clarity ?? 0,
-    completeness: feedback?.completeness ?? 0,
-    granularity: feedback?.granularity ?? 0,
-    ambiguity: feedback?.ambiguity ?? 0,
-    traceability: feedback?.traceability ?? 0,
-    delivery_usefulness: feedback?.delivery_usefulness ?? 0,
-    qe_automation_readiness: feedback?.qe_automation_readiness ?? 0,
-    notes: feedback?.notes ?? '',
+function inferPreviewKind(document?: WorkspaceResponse['documents'][number] | null) {
+  const mime = (document?.mime_type ?? '').toLowerCase()
+  const fileName = (document?.file_name ?? document?.title ?? '').toLowerCase()
+  if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|svg)$/.test(fileName)) return 'image'
+  if (mime === 'application/pdf' || /\.pdf$/.test(fileName)) return 'pdf'
+  if (mime.includes('text') || /\.(txt|md|csv|json)$/.test(fileName)) return 'text'
+  return 'file'
+}
+
+function sourceTypeBadge(document: WorkspaceResponse['documents'][number]) {
+  const candidates = [(document.file_name ?? '').trim(), (document.title ?? '').trim()]
+  for (const candidate of candidates) {
+    if (candidate.includes('.')) {
+      const extension = candidate.split('.').pop()?.trim().toUpperCase()
+      if (extension) return extension
+    }
   }
+  const mime = (document.mime_type ?? '').toLowerCase()
+  if (mime.includes('powerpoint') || mime.includes('presentation')) return 'PPTX'
+  if (mime.includes('spreadsheet') || mime.includes('excel')) return 'XLSX'
+  if (mime.includes('pdf')) return 'PDF'
+  if (mime.startsWith('image/')) return mime.split('/')[1]?.toUpperCase() ?? 'IMG'
+  if (document.source_type === 'uploaded_document') return 'DOC'
+  return sourceTypeLabel(document.source_type)
 }
 
-export function WorkspacePanel({
-  activeNav,
-  workspace,
-  loadingWorkspace,
-  metrics,
-  selectedSessionId,
-  selectedSessionDetail,
-  loadingSessionDetail,
-  refreshingArtifactId,
-  reviewingArtifactId,
-  savingArtifactReviewId,
-  contextQuery,
-  contextResults,
-  loadingContextQuery,
-  generatingDecomposition,
-  generatingTestingPackage,
-  artifactReviewRubric,
-  artifactReviewFeedback,
-  sourceTitle,
-  sourceType,
-  sourceContent,
-  sourceReferenceLink,
-  savingSourceMaterial,
-  onSelectSession,
-  onRefreshArtifact,
-  onReviewArtifact,
-  onChangeContextQuery,
-  onRunContextQuery,
-  onGenerateDecomposition,
-  onGenerateTestingPackage,
-  onSaveArtifactReview,
-  onChangeSourceTitle,
-  onChangeSourceType,
-  onChangeSourceContent,
-  onChangeSourceReferenceLink,
-  onUploadSourceMaterial,
-  onSaveSourceMaterial,
-}: WorkspacePanelProps) {
-  if (loadingWorkspace) {
+function canInlinePreview(kind: string) {
+  return kind === 'image' || kind === 'pdf'
+}
+
+function isInlineTextSource(value: string) {
+  return value === 'notes' || value === 'transcript' || value === 'confluence_page'
+}
+
+function effectiveConfluenceFieldValue(
+  projectType: string,
+  artifactType: string,
+  projectDestination: string,
+  artifactTarget: string,
+  draftValue: string | undefined,
+) {
+  if (draftValue !== undefined) return draftValue
+  if (projectType === 'full_discovery' && artifactType === 'prd' && projectDestination.trim()) {
+    return projectDestination
+  }
+  return artifactTarget || projectDestination
+}
+
+export function WorkspacePanel(props: WorkspacePanelProps) {
+  const [expandedSourceOpen, setExpandedSourceOpen] = useState(false)
+  const [artifactTargetUrls, setArtifactTargetUrls] = useState<Record<number, string>>({})
+
+  if (props.loadingWorkspace) {
     return (
       <Card className="workspace-panel" elevation={0}>
         <CardContent>
@@ -160,7 +252,7 @@ export function WorkspacePanel({
     )
   }
 
-  if (!workspace) {
+  if (!props.workspace) {
     return (
       <Card className="workspace-panel" elevation={0}>
         <CardContent>
@@ -170,505 +262,695 @@ export function WorkspacePanel({
     )
   }
 
+  const workspace = props.workspace
+  const selectedSme = workspace.smes.find((profile) => profile.id === props.selectedSmeId) ?? workspace.smes[0] ?? null
+  const selectedSource = workspace.documents.find((document) => document.id === props.selectedSourceId) ?? workspace.documents[0] ?? null
+  const selectedSourceFileUrl = selectedSource?.file_name ? `/api/documents/${selectedSource.id}/file` : ''
+  const selectedSourcePreviewKind = inferPreviewKind(selectedSource)
+  const selectedSourceTypeBadge = selectedSource ? sourceTypeBadge(selectedSource) : ''
+  const visibleArtifactTypes = new Set(standardArtifactSeed(workspace.project.project_type).map((artifact) => artifact.artifact_type))
+  const visibleArtifacts = workspace.artifacts.filter((artifact) => visibleArtifactTypes.has(artifact.artifact_type))
   const knowledgeGroups = groupKnowledge(workspace.knowledge)
+  const groupedDocuments = workspace.documents.reduce<Record<string, typeof workspace.documents>>((accumulator, document) => {
+    const key = document.source_type
+    accumulator[key] = accumulator[key] ?? []
+    accumulator[key].push(document)
+    return accumulator
+  }, {})
 
-  switch (activeNav) {
-    case 'overview':
-      return (
-        <Card className="workspace-panel" elevation={0}>
-          <CardContent>
-            <Box className="panel-heading">
-              <Box>
-                <Typography className="eyebrow">Project overview</Typography>
-                <Typography variant="h4">{workspace.project.name}</Typography>
-              </Box>
-              <Chip label={workspace.project.default_agent} variant="outlined" />
+  if (props.activeNav === 'overview') {
+    return (
+      <Card className="workspace-panel" elevation={0}>
+        <CardContent>
+          <Box className="panel-heading panel-heading--summary">
+            <Box />
+            <Button variant="outlined" onClick={props.onToggleProjectEdit}>
+              Edit
+            </Button>
+          </Box>
+          <Stack className="summary-list" spacing={1.25}>
+            <Box className="summary-row summary-row--stacked">
+              <span className="summary-label">Summary</span>
+              <Typography>{workspace.project.description || 'No summary added yet.'}</Typography>
             </Box>
-            <Box className="overview-grid">
-              {metrics.map((metric) => (
-                <Box key={metric.label} className="metric-block">
-                  <span className="metric-label">{metric.label}</span>
-                  <Typography variant="h5">{metric.value}</Typography>
-                </Box>
-              ))}
+            <Box className="summary-row">
+              <span className="summary-label">Project type</span>
+              <Typography>{sentenceCase(workspace.project.project_type)}</Typography>
             </Box>
-            <Box className="text-block">
-              <Typography className="eyebrow">Project type</Typography>
-              <Typography>{projectTypeLabel(workspace.project.project_type)}</Typography>
+            <Box className="summary-row">
+              <span className="summary-label">Vertical</span>
+              <Stack direction="row" spacing={1} alignItems="center">
+                {workspace.project.verticals[0] ? (
+                  <Chip
+                    size="small"
+                    label={workspace.project.verticals[0]}
+                    variant="outlined"
+                    sx={{
+                      backgroundColor: verticalToneMap[workspace.project.verticals[0]]?.background ?? '#f4f4f4',
+                      borderColor: verticalToneMap[workspace.project.verticals[0]]?.border ?? '#8d8d8d',
+                      color: verticalToneMap[workspace.project.verticals[0]]?.text ?? '#525252',
+                    }}
+                  />
+                ) : (
+                  <Typography>No vertical selected</Typography>
+                )}
+              </Stack>
             </Box>
-            <Box className="text-block">
-              <Typography className="eyebrow">Discovery focus</Typography>
-              <Typography>{workspace.project.description || 'No project focus has been captured yet.'}</Typography>
+            <Box className="summary-row">
+              <span className="summary-label">Organizations</span>
+              <Typography>{workspace.project.organizations.join(', ') || 'No organizations selected'}</Typography>
             </Box>
-            {workspace.project.project_type === 'change_request_discovery' && workspace.project.target_issue_id ? (
-              <Box className="text-block">
-                <Typography className="eyebrow">Target Jira issue</Typography>
-                <Typography>{workspace.project.target_issue_id}</Typography>
+            <Box className="summary-row">
+              <span className="summary-label">Creator</span>
+              <Typography>{workspace.project.creator || 'Not specified'}</Typography>
+            </Box>
+            <Box className="summary-row">
+              <span className="summary-label">Collaborators</span>
+              <Typography>{workspace.project.collaborators.join(', ') || 'No collaborators listed'}</Typography>
+            </Box>
+            <Box className="summary-row">
+              <span className="summary-label">PLAN</span>
+              <Typography>{workspace.project.plan_id || 'No linked plan yet'}</Typography>
+            </Box>
+            {workspace.project.project_type === 'full_discovery' ? (
+              <Box className="summary-row">
+                <span className="summary-label">Confluence destination</span>
+                <Typography>{workspace.project.confluence_page_url || 'No Confluence destination captured yet.'}</Typography>
               </Box>
             ) : null}
-            <Box className="text-block">
-              <Typography className="eyebrow">Platform context</Typography>
-              <Typography>{workspace.project.platform_context || 'No platform context has been added yet.'}</Typography>
+            <Box className="summary-row">
+              <span className="summary-label">Project activity</span>
+              <Typography>{props.metrics.map((metric) => `${metric.label}: ${metric.value}`).join(' · ')}</Typography>
             </Box>
-            <Box className="text-block">
-              <Typography className="eyebrow">Navigation model</Typography>
-              <Typography>
-                {workspace.project.project_type === 'change_request_discovery'
-                  ? 'Use the same discovery system in a tighter intake mode focused on clarifying the request, capturing missing business context, and preparing structured development intake content.'
-                  : 'Move between SMEs, sessions, knowledge, outputs, and source materials without forcing a rigid workflow path.'}
-              </Typography>
+            <Box className="summary-row summary-row--stacked">
+              <span className="summary-label">Business context</span>
+              <Typography>{workspace.project.platform_context || 'No business context captured yet.'}</Typography>
             </Box>
-          </CardContent>
-        </Card>
-      )
-    case 'smes':
-      return (
-        <Card className="workspace-panel" elevation={0}>
-          <CardContent>
-            <Box className="panel-heading">
-              <Box>
-                <Typography className="eyebrow">SMEs</Typography>
-                <Typography variant="h4">Contributor roster</Typography>
+          </Stack>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (props.activeNav === 'smes') {
+    return (
+      <Card className="workspace-panel" elevation={0}>
+        <CardContent>
+          <Box className="list-detail-layout">
+            <Box className="list-column">
+              <Box className="section-actions">
+                <Button variant="contained" onClick={props.onBeginNewSme}>New</Button>
+                <Button variant="outlined" disabled={!selectedSme} onClick={props.onBeginEditSme}>Edit</Button>
+                <Button color="error" variant="outlined" disabled={!selectedSme} onClick={props.onDeleteSelectedSme}>Delete</Button>
               </Box>
-              <PersonOutlineOutlinedIcon />
-            </Box>
-            <Stack spacing={1.25}>
               {workspace.smes.length === 0 ? (
-                <Alert severity="info">No SME profiles have been assigned to this project yet.</Alert>
+                <Alert severity="info">No SMEs added to project.</Alert>
               ) : (
-                workspace.smes.map((profile) => (
-                  <Card key={profile.id} className="session-card" elevation={0}>
-                    <CardContent>
-                      <Stack spacing={0.75}>
-                        <Stack direction="row" justifyContent="space-between" gap={1} flexWrap="wrap">
-                          <Typography variant="h6">{profile.name}</Typography>
-                          <Chip label={sentenceCase(profile.role_mode)} size="small" variant="outlined" />
-                        </Stack>
-                        <Typography variant="body2">
-                          {profile.title || sentenceCase(profile.role_mode)}
-                          {profile.vertical ? ` · ${profile.vertical}` : ''}
-                        </Typography>
-                        <Typography variant="body2" className="panel-note">
-                          {profile.expertise || profile.whatsapp_phone || 'No expertise summary added yet.'}
-                        </Typography>
-                        {profile.scope ? <Typography variant="body2">Scope: {profile.scope}</Typography> : null}
-                      </Stack>
-                    </CardContent>
-                  </Card>
-                ))
+                <Box className="session-grid">
+                  {workspace.smes.map((profile) => (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      className={`session-card session-card--selectable session-card--compact ${selectedSme?.id === profile.id ? 'is-selected' : ''}`}
+                      onClick={() => props.onSelectSme(profile.id)}
+                    >
+                      <strong>{profile.name}</strong>
+                      <span>{[profile.organization, profile.title].filter(Boolean).join(' · ') || 'No title or organization yet'}</span>
+                      <p className="panel-note">{profile.expertise || 'No expertise summary yet.'}</p>
+                    </button>
+                  ))}
+                </Box>
               )}
-            </Stack>
-            <Typography className="panel-note" sx={{ mt: 2 }}>
-              SME context shapes questioning, helps route topics, and keeps sessions grounded in the right business lens.
-            </Typography>
-          </CardContent>
-        </Card>
-      )
-    case 'sessions':
-      return (
+            </Box>
+            <Box className="session-detail">
+              {props.showSmeForm ? (
+                <Box className="setup-form setup-form--compact">
+                  <Box className="section-actions">
+                    <Typography variant="h5">{props.editingSmeId ? 'Edit SME' : 'Add SME'}</Typography>
+                    <Button variant="text" onClick={props.onCancelSmeForm}>Cancel</Button>
+                  </Box>
+                  <TextField label="Name" required value={props.smeName} onChange={(event) => props.onChangeSmeName(event.target.value)} fullWidth />
+                  <FormControl fullWidth required>
+                    <InputLabel id="sme-org-choice-label">Organization</InputLabel>
+                    <Select labelId="sme-org-choice-label" label="Organization" value={props.smeOrganizationChoice} onChange={(event) => props.onChangeSmeOrganizationChoice(String(event.target.value))}>
+                      {customerOrganizationOptions.map((option) => (
+                        <MenuItem key={option} value={option}>{option}</MenuItem>
+                      ))}
+                      <MenuItem value="__other__">Other</MenuItem>
+                    </Select>
+                  </FormControl>
+                  {props.smeOrganizationChoice === '__other__' ? (
+                    <TextField label="New organization name" value={props.smeOrganization} onChange={(event) => props.onChangeSmeOrganization(event.target.value)} fullWidth />
+                  ) : null}
+                  <TextField label="Title" value={props.smeTitle} onChange={(event) => props.onChangeSmeTitle(event.target.value)} fullWidth />
+                  <TextField label="Email" required type="email" value={props.smeEmail} onChange={(event) => props.onChangeSmeEmail(event.target.value)} fullWidth />
+                  <FormControl fullWidth>
+                    <InputLabel id="sme-country-label">Country</InputLabel>
+                    <Select labelId="sme-country-label" label="Country" value={props.smePhoneCountry} onChange={(event) => props.onChangeSmePhoneCountry(String(event.target.value))}>
+                      {phoneCountryOptions.map((option) => (
+                        <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <TextField label="WhatsApp phone" value={props.smeWhatsappPhone} onChange={(event) => props.onChangeSmeWhatsappPhone(event.target.value)} fullWidth />
+                  <FormControl fullWidth required>
+                    <InputLabel id="sme-vertical-label">Vertical</InputLabel>
+                    <Select labelId="sme-vertical-label" label="Vertical" value={props.smeVerticalChoice} onChange={(event) => props.onChangeSmeVerticalChoice(String(event.target.value))}>
+                      {verticalOptions.map((option) => (
+                        <MenuItem key={option} value={option}>{option}</MenuItem>
+                      ))}
+                      <MenuItem value="__other__">Other</MenuItem>
+                    </Select>
+                  </FormControl>
+                  {props.smeVerticalChoice === '__other__' ? (
+                    <TextField label="Other vertical" value={props.smeVertical} onChange={(event) => props.onChangeSmeVertical(event.target.value)} fullWidth />
+                  ) : null}
+                  <TextField label="Expertise" required value={props.smeExpertise} onChange={(event) => props.onChangeSmeExpertise(event.target.value)} multiline minRows={2} fullWidth />
+                  <TextField label="Project scope" value={props.smeScope} onChange={(event) => props.onChangeSmeScope(event.target.value)} multiline minRows={2} fullWidth />
+                  <TextField label="Notes" value={props.smeNotes} onChange={(event) => props.onChangeSmeNotes(event.target.value)} multiline minRows={2} fullWidth />
+                  <Button variant="contained" disabled={props.savingSme} onClick={props.onSaveProjectSme}>
+                    {props.savingSme ? 'Saving…' : props.editingSmeId ? 'Save SME' : 'Add SME'}
+                  </Button>
+                </Box>
+              ) : selectedSme ? (
+                <Stack spacing={1.2}>
+                  <Typography variant="h4">{selectedSme.name}</Typography>
+                  <Typography className="panel-note">{[selectedSme.organization, selectedSme.title, selectedSme.email].filter(Boolean).join(' · ')}</Typography>
+                  <Box className="summary-grid">
+                    <Box className="metric-block">
+                      <span className="metric-label">Role</span>
+                      <Typography>{sentenceCase(selectedSme.role_mode)}</Typography>
+                    </Box>
+                    <Box className="metric-block">
+                      <span className="metric-label">Vertical</span>
+                      <Typography>{selectedSme.vertical || 'Not set'}</Typography>
+                    </Box>
+                    <Box className="metric-block">
+                      <span className="metric-label">WhatsApp</span>
+                      <Typography>{selectedSme.whatsapp_phone || 'Not provided'}</Typography>
+                    </Box>
+                  </Box>
+                  <Box className="text-block">
+                    <Typography className="metric-label">Expertise</Typography>
+                    <Typography>{selectedSme.expertise || 'No expertise added.'}</Typography>
+                  </Box>
+                  <Box className="text-block">
+                    <Typography className="metric-label">Project scope</Typography>
+                    <Typography>{selectedSme.scope || 'No project scope added.'}</Typography>
+                  </Box>
+                  <Box className="text-block">
+                    <Typography className="metric-label">Notes</Typography>
+                    <Typography>{selectedSme.notes || 'No notes added.'}</Typography>
+                  </Box>
+                </Stack>
+              ) : (
+                <Typography className="panel-note">Select an SME to review details.</Typography>
+              )}
+            </Box>
+          </Box>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (props.activeNav === 'sessions') {
+    const groupedSessions = {
+      async: workspace.sessions.filter((session) => session.interaction_mode === 'async'),
+      facilitated: workspace.sessions.filter((session) => session.interaction_mode === 'facilitated'),
+      transcript: workspace.sessions.filter((session) => session.interaction_mode !== 'async' && session.interaction_mode !== 'facilitated'),
+    }
+
+    return (
+      <Card className="workspace-panel" elevation={0}>
+        <CardContent>
+          <Box className="list-detail-layout">
+            <Box className="list-column">
+              <Box className="section-actions">
+                <Button variant="contained" onClick={props.onBeginNewSession}>New</Button>
+                <Button variant="outlined" disabled={!props.selectedSessionId} onClick={props.onBeginEditSession}>Edit</Button>
+                <Button color="error" variant="outlined" disabled={!props.selectedSessionId} onClick={props.onDeleteSelectedSession}>Delete</Button>
+              </Box>
+              {workspace.sessions.length === 0 ? <Alert severity="info">No sessions have been created yet.</Alert> : null}
+              {([
+                ['Async', groupedSessions.async],
+                ['Facilitated', groupedSessions.facilitated],
+                ['Transcript / Other', groupedSessions.transcript],
+              ] as const).map(([label, items]) => (
+                items.length ? (
+                  <Box key={label} className="session-group">
+                    <Typography className="eyebrow">{label}</Typography>
+                    {items.map((session) => (
+                      <button
+                        key={session.id}
+                        type="button"
+                        className={`session-card session-card--selectable session-card--compact ${props.selectedSessionId === session.id ? 'is-selected' : ''}`}
+                        onClick={() => props.onSelectSession(session.id)}
+                      >
+                        <strong>{session.title}</strong>
+                        <span>{session.session_timestamp ? session.session_timestamp.replace('T', ' ') : sentenceCase(session.status)}</span>
+                        <p className="panel-note">{session.sme_name || 'No SME assigned'}</p>
+                      </button>
+                    ))}
+                  </Box>
+                ) : null
+              ))}
+            </Box>
+            <Box className="session-detail">
+              {props.showSessionForm ? (
+                <Box className="setup-form setup-form--compact">
+                  <Box className="section-actions">
+                    <Typography variant="h5">{props.editingSessionId ? 'Edit session' : 'Add session'}</Typography>
+                    <Button variant="text" onClick={props.onCancelSessionForm}>Cancel</Button>
+                  </Box>
+                  <TextField label="Session title" value={props.newSessionTitle} onChange={(event) => props.onChangeNewSessionTitle(event.target.value)} fullWidth />
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={1}>
+                    <FormControl fullWidth>
+                      <InputLabel id="session-mode-label">Mode</InputLabel>
+                      <Select labelId="session-mode-label" label="Mode" value={props.newSessionMode} onChange={(event) => props.onChangeNewSessionMode(String(event.target.value))}>
+                        <MenuItem value="async">Async</MenuItem>
+                        <MenuItem value="facilitated">Facilitated</MenuItem>
+                        <MenuItem value="transcript_ingestion">Transcript ingestion</MenuItem>
+                      </Select>
+                    </FormControl>
+                    <FormControl fullWidth>
+                      <InputLabel id="session-sme-label">SME</InputLabel>
+                      <Select
+                        labelId="session-sme-label"
+                        label="SME"
+                        value={props.newSessionSmeId === '' ? '' : String(props.newSessionSmeId)}
+                        onChange={(event) => props.onChangeNewSessionSmeId(event.target.value ? Number(event.target.value) : '')}
+                      >
+                        <MenuItem value="">No SME selected</MenuItem>
+                        {workspace.smes.map((profile) => (
+                          <MenuItem key={profile.id} value={String(profile.id)}>{profile.name}</MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Stack>
+                  <TextField
+                    label="Session date and time"
+                    type="datetime-local"
+                    value={props.newSessionTimestamp}
+                    onChange={(event) => props.onChangeNewSessionTimestamp(event.target.value)}
+                    InputLabelProps={{ shrink: true }}
+                    fullWidth
+                  />
+                  <TextField label="Topic" value={props.newSessionTopic} onChange={(event) => props.onChangeNewSessionTopic(event.target.value)} fullWidth />
+                  <Stack direction="row" spacing={1} alignItems="flex-start">
+                    <TextField label="Summary" value={props.newSessionSummary} onChange={(event) => props.onChangeNewSessionSummary(event.target.value)} multiline minRows={3} fullWidth />
+                    {props.recordingSupported ? (
+                      <IconButton color={props.isRecordingTranscript ? 'error' : 'default'} onClick={props.onToggleTranscriptRecording} sx={{ mt: 1 }}>
+                        <MicIcon />
+                      </IconButton>
+                    ) : null}
+                  </Stack>
+                  <Button variant="contained" disabled={props.creatingSession || !props.newSessionTitle.trim()} onClick={props.onCreateSession}>
+                    {props.creatingSession ? 'Saving…' : props.editingSessionId ? 'Save session' : 'Add session'}
+                  </Button>
+                </Box>
+              ) : props.loadingSessionDetail ? (
+                <Stack direction="row" spacing={1.5} alignItems="center">
+                  <CircularProgress size={18} />
+                  <Typography>Loading session detail</Typography>
+                </Stack>
+              ) : props.selectedSessionDetail ? (
+                <>
+                  <Typography variant="h4">{props.selectedSessionDetail.title}</Typography>
+                  <Typography className="panel-note" sx={{ mb: 2 }}>
+                    {sentenceCase(props.selectedSessionDetail.interaction_mode)} · {sentenceCase(props.selectedSessionDetail.status)}
+                    {props.selectedSessionDetail.topic ? ` · ${props.selectedSessionDetail.topic}` : ''}
+                  </Typography>
+                  <Box className="session-messages">
+                    {props.selectedSessionDetail.messages.length === 0 ? (
+                      <Typography className="panel-note">No session messages captured yet.</Typography>
+                    ) : (
+                      props.selectedSessionDetail.messages.map((message, index) => (
+                        <Box key={`${message.role}-${index}`} className={`session-message session-message--${message.role}`}>
+                          <Typography variant="subtitle2">{message.role === 'assistant' ? 'Agent' : 'SME'}</Typography>
+                          <Typography>{message.content}</Typography>
+                        </Box>
+                      ))
+                    )}
+                  </Box>
+                </>
+              ) : (
+                <Typography className="panel-note">Select a session to review details.</Typography>
+              )}
+            </Box>
+          </Box>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (props.activeNav === 'sources') {
+    return (
+      <>
         <Card className="workspace-panel" elevation={0}>
           <CardContent>
-            <Box className="panel-heading">
-              <Box>
-                <Typography className="eyebrow">Sessions</Typography>
-                <Typography variant="h4">Persistent session visibility</Typography>
-              </Box>
-              <ChatOutlinedIcon />
-            </Box>
-            <Box className="session-layout">
-              <Box className="session-grid">
-                {workspace.sessions.map((session) => (
-                  <button
-                    key={session.id}
-                    type="button"
-                    className={`session-card session-card--selectable ${selectedSessionId === session.id ? 'is-selected' : ''}`}
-                    onClick={() => onSelectSession(session.id)}
-                  >
-                    <div className="session-card__header">
-                      <strong>{session.title}</strong>
-                      <Chip
-                        label={sentenceCase(session.status)}
-                        size="small"
-                        color={session.status === 'submitted' ? 'success' : session.status === 'paused' ? 'warning' : 'info'}
-                      />
-                    </div>
-                    <span>{sentenceCase(session.interaction_mode)} mode</span>
-                    <p>{session.summary || 'No summary yet.'}</p>
-                    <p className="panel-note">
-                      {session.sme_name ? `${session.sme_name} · ` : ''}
-                      {session.sme_role ? sentenceCase(session.sme_role) : 'Awaiting SME assignment'}
-                    </p>
-                  </button>
+            <Box className="list-detail-layout">
+              <Box className="list-column">
+                <Box className="section-actions">
+                  <Button variant="contained" onClick={props.onBeginNewSource}>New</Button>
+                  <Button variant="outlined" disabled={!selectedSource} onClick={props.onBeginEditSource}>Edit</Button>
+                  <Button color="error" variant="outlined" disabled={!selectedSource} onClick={props.onDeleteSelectedSource}>Delete</Button>
+                </Box>
+                {workspace.documents.length === 0 ? <Alert severity="info">No source materials have been added yet.</Alert> : null}
+                {Object.entries(groupedDocuments).map(([sourceType, documents]) => (
+                  <Box key={sourceType} className="session-group">
+                    <Typography className="eyebrow">{sourceTypeLabel(sourceType)}</Typography>
+                    {documents.map((document) => (
+                      <button
+                        key={document.id}
+                        type="button"
+                        className={`session-card session-card--selectable session-card--compact ${selectedSource?.id === document.id ? 'is-selected' : ''}`}
+                        onClick={() => props.onSelectSource(document.id)}
+                      >
+                        <Box className="session-card__header">
+                          <strong>{document.title}</strong>
+                          <Chip label={sourceTypeBadge(document)} size="small" variant="outlined" />
+                        </Box>
+                        <span>{document.updated_at ? document.updated_at.replace('T', ' ').slice(0, 16) : sourceTypeLabel(document.source_type)}</span>
+                      </button>
+                    ))}
+                  </Box>
                 ))}
               </Box>
               <Box className="session-detail">
-                {loadingSessionDetail ? (
-                  <Stack direction="row" spacing={1.5} alignItems="center">
-                    <CircularProgress size={18} />
-                    <Typography>Loading session detail</Typography>
-                  </Stack>
-                ) : selectedSessionDetail ? (
-                  <>
-                    <Box className="panel-heading">
-                      <Box>
-                        <Typography className="eyebrow">Session detail</Typography>
-                        <Typography variant="h4">{selectedSessionDetail.title}</Typography>
-                      </Box>
-                      <Chip label={sentenceCase(selectedSessionDetail.channel_type ?? 'web')} size="small" variant="outlined" />
+                {props.showSourceForm ? (
+                  <Box className="setup-form setup-form--compact">
+                    <Box className="section-actions source-form-actions source-form-actions--sticky">
+                      <Typography variant="h5">{props.editingSourceId ? 'Edit source material' : 'Add source material'}</Typography>
+                      <Stack direction="row" spacing={1}>
+                        <Button component="label" variant="outlined" startIcon={<UploadFileOutlinedIcon />}>
+                          Upload file
+                          <input
+                            hidden
+                            type="file"
+                            accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json"
+                            onChange={(event) => props.onUploadSourceMaterial(event.target.files?.[0] ?? null)}
+                          />
+                        </Button>
+                        <Button variant="contained" disabled={props.savingSourceMaterial || !props.sourceTitle.trim() || !props.sourceContent.trim()} onClick={props.onSaveSourceMaterial}>
+                          {props.savingSourceMaterial ? 'Saving…' : 'Save'}
+                        </Button>
+                        <Button variant="text" onClick={props.onCancelSourceForm}>Cancel</Button>
+                      </Stack>
                     </Box>
-                    <Typography className="panel-note" sx={{ mb: 2 }}>
-                      {sentenceCase(selectedSessionDetail.interaction_mode)} · {sentenceCase(selectedSessionDetail.status)}
-                      {selectedSessionDetail.topic ? ` · ${selectedSessionDetail.topic}` : ''}
+                    <TextField label="Title" value={props.sourceTitle} onChange={(event) => props.onChangeSourceTitle(event.target.value)} fullWidth />
+                    <FormControl fullWidth>
+                      <InputLabel id="source-type-label">Source type</InputLabel>
+                      <Select labelId="source-type-label" label="Source type" value={props.sourceType} onChange={(event) => props.onChangeSourceType(String(event.target.value))}>
+                        <MenuItem value="notes">Notes</MenuItem>
+                        <MenuItem value="transcript">Transcript</MenuItem>
+                        <MenuItem value="uploaded_document">Uploaded document</MenuItem>
+                        <MenuItem value="confluence_page">Confluence page</MenuItem>
+                      </Select>
+                    </FormControl>
+                    {props.sourceType === 'confluence_page' ? (
+                      <TextField label="Confluence page link" value={props.sourceReferenceLink} onChange={(event) => props.onChangeSourceReferenceLink(event.target.value)} fullWidth />
+                    ) : null}
+                    <TextField label="Content" value={props.sourceContent} onChange={(event) => props.onChangeSourceContent(event.target.value)} multiline minRows={10} fullWidth />
+                    <Typography className="panel-note">
+                      Supported uploads: images, PDF, Word, Excel, PowerPoint, text, markdown, CSV, and JSON files.
                     </Typography>
-                    <Box className="session-messages">
-                      {selectedSessionDetail.messages.length === 0 ? (
-                        <Typography className="panel-note">No session messages captured yet.</Typography>
-                      ) : (
-                        selectedSessionDetail.messages.map((message, index) => (
-                          <Box key={`${message.role}-${index}`} className={`session-message session-message--${message.role}`}>
-                            <Typography variant="subtitle2">{message.role === 'assistant' ? 'Agent' : 'SME'}</Typography>
-                            <Typography>{message.content}</Typography>
-                          </Box>
-                        ))
-                      )}
+                  </Box>
+                ) : selectedSource ? (
+                  <>
+                    <Box className="section-actions">
+                      <Typography variant="h4">{selectedSource.title}</Typography>
+                      <Button variant="outlined" onClick={() => setExpandedSourceOpen(true)}>
+                        {isInlineTextSource(selectedSource.source_type) ? 'Expand' : 'Preview'}
+                      </Button>
                     </Box>
+                    <Typography className="panel-note" sx={{ mb: 2 }}>{sourceTypeLabel(selectedSource.source_type)}</Typography>
+                    {isInlineTextSource(selectedSource.source_type) ? (
+                      <Box className="source-document-frame">
+                        <Typography className="source-document-content">{selectedSource.content}</Typography>
+                      </Box>
+                    ) : (
+                      <Alert severity="info">
+                        File type: {selectedSourceTypeBadge || 'Document'}. Use Preview to open the original file when available.
+                      </Alert>
+                    )}
                   </>
                 ) : (
-                  <Typography className="panel-note">Select a session to review its messages and channel detail.</Typography>
+                  <Typography className="panel-note">Select a source material record to review details.</Typography>
                 )}
               </Box>
             </Box>
           </CardContent>
         </Card>
-      )
-    case 'knowledge':
-      return (
-        <Card className="workspace-panel" elevation={0}>
-          <CardContent>
-            <Box className="panel-heading">
-              <Box>
-                <Typography className="eyebrow">Knowledge model</Typography>
-                <Typography variant="h4">Structured and conversational understanding</Typography>
-              </Box>
-              <HubOutlinedIcon />
+        <Dialog open={expandedSourceOpen} onClose={() => setExpandedSourceOpen(false)} fullWidth maxWidth="md">
+          <DialogTitle>
+            <Box className="dialog-title-row">
+              <span>{selectedSource?.title ?? 'Source material'}</span>
+              <IconButton aria-label="Close preview" onClick={() => setExpandedSourceOpen(false)}>
+                <CloseIcon />
+              </IconButton>
             </Box>
-            <Box className="knowledge-groups">
-              <Box className="knowledge-group">
-                <Typography className="eyebrow">Context retrieval</Typography>
-                <Typography className="panel-note" sx={{ mb: 2 }}>
-                  Query the current project context the same way a future MCP consumer would: project-scoped, structured, and tied to sessions, knowledge, artifacts, and source materials.
-                </Typography>
-                <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} className="artifact-actions">
-                  <TextField
-                    label="Context query"
-                    placeholder="Find workflows, rules, constraints, or related source evidence"
-                    value={contextQuery}
-                    onChange={(event) => onChangeContextQuery(event.target.value)}
-                    fullWidth
-                  />
-                  <Button variant="outlined" disabled={loadingContextQuery} onClick={onRunContextQuery}>
-                    {loadingContextQuery ? 'Querying…' : 'Run query'}
-                  </Button>
-                </Stack>
-                <Box className="knowledge-list">
-                  {contextResults.length === 0 ? (
-                    <Typography className="panel-note">Run a project context query to inspect what the retrieval layer would return.</Typography>
+          </DialogTitle>
+          <DialogContent dividers>
+            <Stack spacing={2}>
+              {selectedSourceFileUrl ? (
+                canInlinePreview(selectedSourcePreviewKind) ? (
+                  selectedSourcePreviewKind === 'image' ? (
+                    <Box className="source-preview-media">
+                      <img src={selectedSourceFileUrl} alt={selectedSource?.title ?? 'Source preview'} className="source-preview-image" />
+                    </Box>
                   ) : (
-                    contextResults.map((result) => (
-                      <Card key={`${result.scope}-${result.item_id}-${result.title}`} className="session-card" elevation={0}>
-                        <CardContent>
-                          <Box className="session-card__header">
-                            <strong>{result.title}</strong>
-                            <Chip label={sentenceCase(result.scope)} size="small" variant="outlined" />
-                          </Box>
-                          <Typography sx={{ mt: 1 }}>{result.snippet}</Typography>
-                          <Typography className="knowledge-entry__meta">
-                            {result.source_label ? `${sentenceCase(result.source_label)} · ` : ''}
-                            Match score: {result.score}
-                          </Typography>
-                        </CardContent>
-                      </Card>
-                    ))
-                  )}
-                </Box>
-              </Box>
-              {knowledgeGroups.map(([entryType, entries]) => (
-                <Box key={entryType} className="knowledge-group">
-                  <Typography className="eyebrow">{sentenceCase(entryType)}</Typography>
-                  <Box className="knowledge-list">
-                    {entries.map((entry) => (
-                      <Card key={entry.id} className="session-card" elevation={0}>
-                        <CardContent>
-                          <Box className="knowledge-entry__header">
-                            <strong>{entry.title}</strong>
-                            <Chip
-                              label={sentenceCase(entry.review_status ?? 'draft')}
-                              size="small"
-                              color={reviewChipColor(entry.review_status)}
-                            />
-                          </Box>
-                          {entry.content ? <Typography sx={{ mt: 1 }}>{entry.content}</Typography> : null}
-                          {entry.source_session_title || entry.source_document_title || entry.source_sme_name || entry.provenance_note ? (
-                            <Typography className="knowledge-entry__meta">
-                              {entry.source_session_title ? `Session: ${entry.source_session_title}` : ''}
-                              {entry.source_document_title ? `${entry.source_session_title ? ' · ' : ''}Source: ${entry.source_document_title}` : ''}
-                              {entry.source_sme_name ? `${entry.source_session_title || entry.source_document_title ? ' · ' : ''}SME: ${entry.source_sme_name}` : ''}
-                              {entry.provenance_note ? `${entry.source_session_title || entry.source_document_title || entry.source_sme_name ? ' · ' : ''}${entry.provenance_note}` : ''}
-                            </Typography>
-                          ) : null}
-                        </CardContent>
-                      </Card>
-                    ))}
+                    <Box className="source-preview-media">
+                      <iframe src={selectedSourceFileUrl} title={selectedSource?.title ?? 'Source preview'} className="source-preview-frame" />
+                    </Box>
+                  )
+                ) : (
+                  <Box className="source-preview-media">
+                    <Stack spacing={1.5} sx={{ p: 2 }}>
+                      <Typography variant="h6">{selectedSourceTypeBadge || 'Document'} preview</Typography>
+                      <Typography color="text.secondary">
+                        This file type does not reliably preview inline in the browser. Use the extracted text below for a quick peek.
+                      </Typography>
+                      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                        <Button component="a" href={selectedSourceFileUrl} target="_blank" rel="noreferrer" variant="contained">
+                          Open file
+                        </Button>
+                        <Button component="a" href={selectedSourceFileUrl} download={selectedSource?.file_name ?? true} variant="outlined">
+                          Download file
+                        </Button>
+                      </Stack>
+                    </Stack>
                   </Box>
+                )
+              ) : null}
+              {(isInlineTextSource(selectedSource?.source_type ?? '') ||
+                selectedSourcePreviewKind === 'text' ||
+                !selectedSourceFileUrl ||
+                (selectedSourceFileUrl && !canInlinePreview(selectedSourcePreviewKind))) ? (
+                <Box className="source-document-frame source-document-frame--expanded">
+                  <Typography className="source-document-content">{selectedSource?.content ?? ''}</Typography>
                 </Box>
-              ))}
-            </Box>
-            <Typography className="panel-note" sx={{ mt: 2 }}>
-              This view should keep evolving as new sessions, transcripts, and uploaded materials add evidence to the project model.
-            </Typography>
-          </CardContent>
-        </Card>
-      )
-    case 'outputs':
-      return (
-        <Card className="workspace-panel" elevation={0}>
-          <CardContent>
-            <Box className="panel-heading">
-              <Box>
-                <Typography className="eyebrow">Outputs</Typography>
-                <Typography variant="h4">PM-controlled artifact generation</Typography>
-              </Box>
-              <DescriptionOutlinedIcon />
-            </Box>
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} className="artifact-actions" sx={{ mb: 2 }}>
-              <Button variant="outlined" disabled={generatingDecomposition} onClick={onGenerateDecomposition}>
-                {generatingDecomposition ? 'Generating…' : 'Generate stories and acceptance criteria'}
-              </Button>
-              <Button variant="outlined" disabled={generatingTestingPackage} onClick={onGenerateTestingPackage}>
-                {generatingTestingPackage ? 'Generating…' : 'Generate test package'}
+              ) : (
+                <Alert severity="info">
+                  Preview is showing the original file. Extracted text used for synthesis is hidden for this file type.
+                </Alert>
+              )}
+            </Stack>
+          </DialogContent>
+        </Dialog>
+      </>
+    )
+  }
+
+  if (props.activeNav === 'outputs') {
+    return (
+      <Card className="workspace-panel" elevation={0}>
+        <CardContent>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} className="artifact-actions" sx={{ mb: 2 }}>
+            <Button variant="outlined" disabled={props.generatingDecomposition} onClick={props.onGenerateDecomposition}>
+              {props.generatingDecomposition ? 'Generating…' : 'Generate epics + stories + AC'}
+            </Button>
+            {workspace.project.project_type === 'change_request_discovery' ? (
+              <>
+                <Button variant="outlined" disabled={props.validatingJpd} onClick={props.onValidateJpd}>
+                  {props.validatingJpd ? 'Validating…' : 'Validate PLAN'}
+                </Button>
+                <Button variant="contained" disabled={props.publishingJpd} onClick={props.onPublishJpd}>
+                  {props.publishingJpd ? 'Publishing…' : 'Publish to JPD'}
+                </Button>
+              </>
+            ) : null}
+          </Stack>
+          <Box className="session-grid">
+            {visibleArtifacts.map((artifact) => (
+              <Card key={artifact.id} className="session-card" elevation={0}>
+                <CardContent>
+                  {(() => {
+                    const supportsConfluencePublish = artifact.artifact_type === 'prd'
+                    const fieldValue = effectiveConfluenceFieldValue(
+                      workspace.project.project_type,
+                      artifact.artifact_type,
+                      workspace.project.confluence_page_url ?? '',
+                      artifact.target_url ?? '',
+                      artifactTargetUrls[artifact.id],
+                    )
+                    const openLink = (artifact.target_url ?? '').trim() || fieldValue.trim()
+                    const useProjectDestinationForPrd =
+                      workspace.project.project_type === 'full_discovery' &&
+                      artifact.artifact_type === 'prd' &&
+                      Boolean((workspace.project.confluence_page_url ?? '').trim())
+                    return (
+                      <>
+                  <Box className="session-card__header">
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      {artifact.content?.trim() ? <InsertDriveFileOutlinedIcon fontSize="small" /> : null}
+                      <strong>{artifact.title}</strong>
+                    </Stack>
+                    <Chip label={sentenceCase(artifact.artifact_type)} size="small" color="info" variant="outlined" />
+                  </Box>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mt: 1, mb: 1 }}>
+                    <Chip label={sentenceCase(artifact.generation_status ?? 'stale')} size="small" color={generationChipColor(artifact.generation_status)} variant="outlined" />
+                  </Stack>
+                  <Typography className="panel-note">
+                    {artifact.last_generated_at
+                      ? `Last generated ${artifact.last_generated_at.replace('T', ' ').slice(0, 16)}`
+                      : 'This artifact is ready to be refreshed from the latest knowledge model.'}
+                  </Typography>
+                  {supportsConfluencePublish ? (
+                    <>
+                      <TextField
+                        label="Confluence destination or page URL"
+                        value={fieldValue}
+                        placeholder="https://..."
+                        fullWidth
+                        size="small"
+                        sx={{ mt: 1.5 }}
+                        onChange={(event) => setArtifactTargetUrls((current) => ({ ...current, [artifact.id]: event.target.value }))}
+                        onBlur={() => {
+                          const targetUrl = fieldValue.trim()
+                          const persistedUrl = (artifact.target_url ?? '').trim()
+                          if (!useProjectDestinationForPrd && targetUrl !== persistedUrl) {
+                            props.onSaveArtifactTargetUrl(artifact.id, targetUrl)
+                          }
+                        }}
+                        disabled={props.savingArtifactTargetUrlId === artifact.id}
+                        helperText={
+                          useProjectDestinationForPrd
+                            ? "Using the project Confluence destination for publish. The created page is tracked separately."
+                            : "Use a folder or parent page URL for first publish. After publish, this artifact keeps the created page URL."
+                        }
+                      />
+                      {openLink ? (
+                        <Button
+                          component="a"
+                          href={openLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          variant="text"
+                          sx={{ mt: 0.5, alignSelf: 'flex-start' }}
+                        >
+                          {artifact.target_url ? 'Open linked Confluence page' : 'Open Confluence destination'}
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : null}
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} className="artifact-actions" sx={{ mt: 2 }}>
+                    <Button
+                      variant="contained"
+                      disabled={props.refreshingArtifactId === artifact.id}
+                      onClick={() => props.onRefreshArtifact(artifact.id)}
+                    >
+                      {props.refreshingArtifactId === artifact.id ? 'Refreshing…' : 'Update artifact'}
+                    </Button>
+                    {supportsConfluencePublish ? (
+                      <Button
+                        variant="outlined"
+                        disabled={props.publishingConfluenceArtifactId === artifact.id || !fieldValue.trim()}
+                        onClick={() => props.onPublishConfluenceArtifact(artifact.id, fieldValue)}
+                      >
+                        {props.publishingConfluenceArtifactId === artifact.id ? 'Publishing…' : 'Publish'}
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="outlined"
+                      onClick={() => {
+                        const blob = new Blob([artifact.content || ''], { type: 'text/plain;charset=utf-8' })
+                        const url = URL.createObjectURL(blob)
+                        const link = document.createElement('a')
+                        link.href = url
+                        link.download = `${artifact.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'artifact'}.md`
+                        link.click()
+                        URL.revokeObjectURL(url)
+                      }}
+                    >
+                      Download
+                    </Button>
+                    <Button color="error" variant="text" onClick={() => props.onDeleteArtifact(artifact.id)}>
+                      Delete
+                    </Button>
+                  </Stack>
+                      </>
+                    )
+                  })()}
+                </CardContent>
+              </Card>
+            ))}
+          </Box>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (props.activeNav === 'knowledge') {
+    return (
+      <Card className="workspace-panel" elevation={0}>
+        <CardContent>
+          <Box className="knowledge-group">
+            <Typography className="eyebrow">Context retrieval</Typography>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} className="artifact-actions">
+              <TextField label="Context query" value={props.contextQuery} onChange={(event) => props.onChangeContextQuery(event.target.value)} fullWidth />
+              <Button variant="outlined" disabled={props.loadingContextQuery} onClick={props.onRunContextQuery}>
+                {props.loadingContextQuery ? 'Querying…' : 'Run query'}
               </Button>
             </Stack>
-            <Box className="session-grid">
-              {workspace.artifacts.map((artifact) => (
-                <Card key={artifact.id} className="session-card" elevation={0}>
+            <Box className="knowledge-list">
+              {props.contextResults.length === 0 ? <Typography className="panel-note">Run a project context query to inspect retrieval results.</Typography> : null}
+              {props.contextResults.map((result) => (
+                <Card key={`${result.scope}-${result.item_id}-${result.title}`} className="session-card" elevation={0}>
                   <CardContent>
                     <Box className="session-card__header">
-                      <strong>{artifact.title}</strong>
-                      <Chip label={sentenceCase(artifact.artifact_type)} size="small" color="info" variant="outlined" />
+                      <strong>{result.title}</strong>
+                      <Chip label={sentenceCase(result.scope)} size="small" variant="outlined" />
                     </Box>
-                    <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mt: 1, mb: 1 }}>
-                      <Chip
-                        label={sentenceCase(artifact.review_status ?? 'draft')}
-                        size="small"
-                        color={reviewChipColor(artifact.review_status)}
-                      />
-                      <Chip
-                        label={sentenceCase(artifact.generation_status ?? 'stale')}
-                        size="small"
-                        color={generationChipColor(artifact.generation_status)}
-                        variant="outlined"
-                      />
-                    </Stack>
-                    <Typography>{artifact.content || 'This artifact is ready to be refreshed from the latest knowledge model.'}</Typography>
-                    {artifact.refresh_note ? <Typography className="panel-note" sx={{ mt: 1 }}>{artifact.refresh_note}</Typography> : null}
-                    <Typography className="panel-note" sx={{ mt: 1 }}>
-                      {artifact.last_generated_at
-                        ? `Last updated: ${artifact.last_generated_at}`
-                        : 'This output has not been generated from the current knowledge model yet.'}
-                    </Typography>
-                    <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} className="artifact-actions" sx={{ mt: 2 }}>
-                      <Button
-                        variant="contained"
-                        disabled={refreshingArtifactId === artifact.id}
-                        onClick={() => onRefreshArtifact(artifact.id)}
-                      >
-                        {refreshingArtifactId === artifact.id ? 'Refreshing…' : 'Update artifact'}
-                      </Button>
-                      <Button
-                        variant="outlined"
-                        disabled={reviewingArtifactId === artifact.id}
-                        onClick={() => onReviewArtifact(artifact.id, 'confirmed')}
-                      >
-                        Confirm
-                      </Button>
-                      <Button
-                        variant="text"
-                        disabled={reviewingArtifactId === artifact.id}
-                        onClick={() => onReviewArtifact(artifact.id, 'needs_review')}
-                      >
-                        Needs review
-                      </Button>
-                    </Stack>
-                    {artifactReviewRubric ? (
-                      <Box className="artifact-review">
-                        <Typography className="eyebrow">Rubric review aid</Typography>
-                        {artifactReviewRubric.artifact_guidance[artifact.artifact_type]?.length ? (
-                          <Box className="knowledge-list" component="ul" sx={{ pl: 2 }}>
-                            {artifactReviewRubric.artifact_guidance[artifact.artifact_type].map((line) => (
-                              <li key={line}>
-                                <Typography>{line}</Typography>
-                              </li>
-                            ))}
-                          </Box>
-                        ) : (
-                          <Typography className="panel-note">
-                            Use the shared rubric dimensions to capture structure, content, and granularity feedback.
-                          </Typography>
-                        )}
-                        <TextField
-                          label="Reviewer"
-                          value={artifactReviewFeedback[artifact.id]?.reviewer_name ?? ''}
-                          onChange={(event) =>
-                            onSaveArtifactReview(artifact.id, {
-                              ...artifactFeedbackDraft(artifactReviewFeedback[artifact.id]),
-                              reviewer_name: event.target.value,
-                            })
-                          }
-                          fullWidth
-                          sx={{ mt: 1.5 }}
-                        />
-                        <Box className="artifact-review-grid">
-                          {artifactReviewRubric.dimensions.map((dimension) => (
-                            <FormControl key={`${artifact.id}-${dimension.key}`} fullWidth size="small">
-                              <InputLabel id={`${artifact.id}-${dimension.key}-label`}>{dimension.label}</InputLabel>
-                              <Select
-                                labelId={`${artifact.id}-${dimension.key}-label`}
-                                label={dimension.label}
-                                value={String((artifactReviewFeedback[artifact.id]?.[dimension.key as keyof ArtifactReviewFeedback] as number | undefined) ?? 0)}
-                                onChange={(event) =>
-                                  onSaveArtifactReview(artifact.id, {
-                                    ...artifactFeedbackDraft(artifactReviewFeedback[artifact.id]),
-                                    [dimension.key]: Number(event.target.value),
-                                  } as Omit<ArtifactReviewFeedback, 'artifact_id'>)
-                                }
-                              >
-                                <MenuItem value="0">Not scored</MenuItem>
-                                {Object.entries(artifactReviewRubric.scale).map(([score, label]) => (
-                                  <MenuItem key={score} value={score}>
-                                    {score} - {label}
-                                  </MenuItem>
-                                ))}
-                              </Select>
-                            </FormControl>
-                          ))}
-                        </Box>
-                        <TextField
-                          label="Review notes"
-                          value={artifactReviewFeedback[artifact.id]?.notes ?? ''}
-                          onChange={(event) =>
-                            onSaveArtifactReview(artifact.id, {
-                              ...artifactFeedbackDraft(artifactReviewFeedback[artifact.id]),
-                              notes: event.target.value,
-                            })
-                          }
-                          fullWidth
-                          multiline
-                          minRows={4}
-                          sx={{ mt: 1.5 }}
-                        />
-                        <Typography className="panel-note" sx={{ mt: 1 }}>
-                          {savingArtifactReviewId === artifact.id
-                            ? 'Saving review feedback…'
-                            : 'Review scores and notes are saved to this artifact.'}
-                        </Typography>
-                      </Box>
-                    ) : null}
+                    <Typography sx={{ mt: 1 }}>{result.snippet}</Typography>
                   </CardContent>
                 </Card>
               ))}
             </Box>
-          </CardContent>
-        </Card>
-      )
-    case 'sources':
-      return (
-        <Card className="workspace-panel" elevation={0}>
-          <CardContent>
-            <Box className="panel-heading">
-              <Box>
-                <Typography className="eyebrow">Source materials</Typography>
-                <Typography variant="h4">Shared evidence base</Typography>
+          </Box>
+          <Box className="knowledge-groups">
+            {knowledgeGroups.map(([entryType, entries]) => (
+              <Box key={entryType} className="knowledge-group">
+                <Typography className="eyebrow">{sentenceCase(entryType)}</Typography>
+                <Box className="knowledge-list">
+                  {entries.map((entry) => (
+                    <Card key={entry.id} className="session-card" elevation={0}>
+                      <CardContent>
+                        <Box className="session-card__header">
+                          <strong>{entry.title}</strong>
+                          <Chip label={sentenceCase(entry.review_status ?? 'draft')} size="small" color={reviewChipColor(entry.review_status)} />
+                        </Box>
+                        {entry.content ? <Typography sx={{ mt: 1 }}>{entry.content}</Typography> : null}
+                      </CardContent>
+                    </Card>
+                  ))}
+                </Box>
               </Box>
-              <FolderOutlinedIcon />
-            </Box>
-            <Box className="setup-grid" sx={{ mb: 2 }}>
-              <Card className="setup-card" elevation={0}>
-                <CardContent className="setup-form">
-                  <Typography className="eyebrow">Add source material</Typography>
-                  <TextField
-                    label="Source title"
-                    value={sourceTitle}
-                    onChange={(event) => onChangeSourceTitle(event.target.value)}
-                    fullWidth
-                  />
-                  <FormControl fullWidth>
-                    <InputLabel id="source-type-label">Source type</InputLabel>
-                    <Select
-                      labelId="source-type-label"
-                      label="Source type"
-                      value={sourceType}
-                      onChange={(event) => onChangeSourceType(String(event.target.value))}
-                    >
-                      <MenuItem value="notes">Notes</MenuItem>
-                      <MenuItem value="transcript">Transcript</MenuItem>
-                      <MenuItem value="sop">SOP</MenuItem>
-                      <MenuItem value="report">Report</MenuItem>
-                      <MenuItem value="confluence_page">Confluence page</MenuItem>
-                    </Select>
-                  </FormControl>
-                  {sourceType === 'confluence_page' ? (
-                    <TextField
-                      label="Confluence page link"
-                      value={sourceReferenceLink}
-                      onChange={(event) => onChangeSourceReferenceLink(event.target.value)}
-                      fullWidth
-                    />
-                  ) : null}
-                  <TextField
-                    label={sourceType === 'transcript' ? 'Transcript or extracted content' : 'Source content'}
-                    value={sourceContent}
-                    onChange={(event) => onChangeSourceContent(event.target.value)}
-                    multiline
-                    minRows={8}
-                    fullWidth
-                  />
-                  <Button component="label" variant="outlined" startIcon={<UploadFileOutlinedIcon />}>
-                    Upload file or transcript
-                    <input hidden type="file" onChange={(event) => onUploadSourceMaterial(event.target.files?.[0] ?? null)} />
-                  </Button>
-                  <Button variant="contained" disabled={savingSourceMaterial} onClick={onSaveSourceMaterial}>
-                    {savingSourceMaterial ? 'Saving…' : 'Save source material'}
-                  </Button>
-                </CardContent>
-              </Card>
-              <Card className="setup-card" elevation={0}>
-                <CardContent>
-                  <Typography className="eyebrow">How to use sources</Typography>
-                  <Typography className="panel-note">
-                    Add meeting transcripts, SOP excerpts, report samples, raw notes, or a Confluence page link. Everything saved here becomes reusable project evidence for questioning, synthesis, and outputs.
-                  </Typography>
-                </CardContent>
-              </Card>
-            </Box>
-            <Box className="session-grid">
-              {workspace.documents.length === 0 ? (
-                <Alert severity="info">No source materials have been added to this project yet.</Alert>
-              ) : (
-                workspace.documents.map((document) => (
-                  <Card key={document.id} className="session-card" elevation={0}>
-                    <CardContent>
-                      <Box className="session-card__header">
-                        <strong>{document.title}</strong>
-                        <Chip label={sentenceCase(document.source_type)} size="small" color="secondary" variant="outlined" />
-                      </Box>
-                      <Typography sx={{ mt: 1, whiteSpace: 'pre-wrap' }}>{document.content}</Typography>
-                    </CardContent>
-                  </Card>
-                ))
-              )}
-            </Box>
-          </CardContent>
-        </Card>
-      )
+            ))}
+          </Box>
+        </CardContent>
+      </Card>
+    )
   }
+
+  return null
 }

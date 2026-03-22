@@ -16,10 +16,24 @@ import {
   type WorkspaceResponse,
 } from './types'
 
+async function readError(response: Response): Promise<string> {
+  try {
+    const payload = (await response.json()) as { detail?: string; message?: string }
+    return payload.detail || payload.message || `Request failed: ${response.status}`
+  } catch {
+    try {
+      const text = await response.text()
+      return text.trim() || `Request failed: ${response.status}`
+    } catch {
+      return `Request failed: ${response.status}`
+    }
+  }
+}
+
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
   if (!response.ok) {
-    throw new Error(`Request failed: ${response.status}`)
+    throw new Error(await readError(response))
   }
   return (await response.json()) as T
 }
@@ -41,6 +55,11 @@ export async function saveProject(project: {
   name: string
   project_type: string
   description: string
+  creator: string
+  collaborators: string[]
+  plan_id: string
+  confluence_page_url: string
+  cr_id: string
   target_issue_id: string
   default_agent: string
   platform_context: string
@@ -139,10 +158,10 @@ export async function createSampleWorkspace(): Promise<{ projects: Project[]; wo
 }
 
 export async function saveSme(profile: {
+  id?: number
   name: string
   whatsapp_phone: string
   email: string
-  linkedin_content: string
   title: string
   organization: string
   team: string
@@ -159,6 +178,29 @@ export async function saveSme(profile: {
   return payload.profile
 }
 
+export async function saveSession(session: {
+  project_id: number
+  title: string
+  session_timestamp: string
+  interaction_mode: string
+  channel_type: string
+  status: string
+  summary: string
+  participant_name: string
+  participant_role: string
+  topic: string
+  supporting_context: string
+  session_id?: number | null
+  sme_profile_id?: number | null
+}): Promise<DiscoverySessionDetail> {
+  const payload = await getJson<{ session: DiscoverySessionDetail }>('/api/sessions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(session),
+  })
+  return payload.session
+}
+
 export async function assignProjectSme(projectId: number, data: {
   sme_profile_id: number
   scope: string
@@ -172,11 +214,18 @@ export async function assignProjectSme(projectId: number, data: {
   return payload.profile
 }
 
+export async function deleteProjectSme(projectId: number, smeProfileId: number): Promise<{ deleted: boolean }> {
+  return getJson(`/api/projects/${projectId}/smes/${smeProfileId}`, {
+    method: 'DELETE',
+  })
+}
+
 export async function addArtifact(data: {
   project_id: number
   artifact_type: string
   title: string
   content?: string
+  target_url?: string
 }): Promise<Artifact> {
   const payload = await getJson<{ artifact: Artifact }>('/api/artifacts', {
     method: 'POST',
@@ -186,12 +235,19 @@ export async function addArtifact(data: {
   return payload.artifact
 }
 
+export async function deleteArtifact(artifactId: number): Promise<{ deleted: boolean }> {
+  return getJson(`/api/artifacts/${artifactId}`, {
+    method: 'DELETE',
+  })
+}
+
 export async function addProjectDocument(projectId: number, data: {
+  document_id?: number
   title: string
   source_type: string
   content: string
-}): Promise<{ id: number; title: string; source_type: string; content: string }> {
-  const payload = await getJson<{ document: { id: number; title: string; source_type: string; content: string } }>(
+}): Promise<{ id: number; title: string; source_type: string; content: string; file_name?: string; mime_type?: string }> {
+  const payload = await getJson<{ document: { id: number; title: string; source_type: string; content: string; file_name?: string; mime_type?: string } }>(
     `/api/projects/${projectId}/documents`,
     {
       method: 'POST',
@@ -200,6 +256,41 @@ export async function addProjectDocument(projectId: number, data: {
     },
   )
   return payload.document
+}
+
+export async function uploadProjectDocument(projectId: number, data: {
+  document_id?: number
+  title: string
+  source_type: string
+  content: string
+  file: File
+}): Promise<{ id: number; title: string; source_type: string; content: string; file_name?: string; mime_type?: string }> {
+  const form = new FormData()
+  form.append('file', data.file)
+  form.append('title', data.title)
+  form.append('source_type', data.source_type)
+  form.append('content', data.content)
+  if (data.document_id) form.append('document_id', String(data.document_id))
+  const payload = await getJson<{ document: { id: number; title: string; source_type: string; content: string; file_name?: string; mime_type?: string } }>(
+    `/api/projects/${projectId}/documents/upload`,
+    {
+      method: 'POST',
+      body: form,
+    },
+  )
+  return payload.document
+}
+
+export async function deleteProjectDocument(documentId: number): Promise<{ deleted: boolean }> {
+  return getJson(`/api/documents/${documentId}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function deleteSession(sessionId: number): Promise<{ deleted: boolean }> {
+  return getJson(`/api/sessions/${sessionId}`, {
+    method: 'DELETE',
+  })
 }
 
 export async function extractFiles(apiKey: string, files: File[]): Promise<Array<{ filename: string; text: string }>> {
@@ -211,7 +302,7 @@ export async function extractFiles(apiKey: string, files: File[]): Promise<Array
     body: formData,
   })
   if (!response.ok) {
-    throw new Error(`Request failed: ${response.status}`)
+    throw new Error(await readError(response))
   }
   const payload = (await response.json()) as { files: Array<{ filename: string; text: string }> }
   return payload.files
@@ -233,11 +324,11 @@ export async function testTwilioConnection(accountSid: string, authToken: string
   })
 }
 
-export async function refreshArtifact(artifactId: number, refreshNote = ''): Promise<Artifact> {
+export async function refreshArtifact(artifactId: number, refreshNote = '', targetUrl = '', apiKey = ''): Promise<Artifact> {
   const payload = await getJson<{ artifact: Artifact }>(`/api/artifacts/${artifactId}/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_note: refreshNote }),
+    body: JSON.stringify({ refresh_note: refreshNote, target_url: targetUrl, api_key: apiKey }),
   })
   return payload.artifact
 }
@@ -280,6 +371,43 @@ export async function generateTestingPackage(projectId: number, refreshNote = ''
     body: JSON.stringify({ refresh_note: refreshNote }),
   })
   return payload.artifacts
+}
+
+export async function publishJpd(projectId: number): Promise<{ published: boolean; issue_key: string; issue_url: string; attachments: string[] }> {
+  return getJson(`/api/projects/${projectId}/publish/jpd`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+}
+
+export async function validateJpd(projectId: number): Promise<{ valid: boolean; issue_key: string; summary: string; status: string; issue_url: string }> {
+  return getJson(`/api/projects/${projectId}/validate/jpd`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+}
+
+export async function publishArtifactToConfluence(
+  artifactId: number,
+  pageUrl: string,
+  apiKey = '',
+): Promise<{ artifact: Artifact; publish_result: { published: boolean; page_id: string; page_url: string; title: string } }> {
+  return getJson(`/api/artifacts/${artifactId}/publish/confluence`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ page_url: pageUrl, api_key: apiKey }),
+  })
+}
+
+export async function saveArtifactTargetUrl(artifactId: number, targetUrl: string): Promise<Artifact> {
+  const payload = await getJson<{ artifact: Artifact }>(`/api/artifacts/${artifactId}/target-url`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target_url: targetUrl }),
+  })
+  return payload.artifact
 }
 
 export async function fetchArtifactReviewFeedback(

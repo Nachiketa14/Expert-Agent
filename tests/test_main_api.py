@@ -510,7 +510,7 @@ def test_seeded_end_to_end_project_workflow(client):
     assert {document["title"] for document in payload["documents"]} == {"Cage SOP"}
     assert len(payload["knowledge"]) >= 4
     artifact_types = {artifact["artifact_type"] for artifact in payload["artifacts"]}
-    assert {"brief", "prd", "epics", "stories", "acceptance_criteria", "quality_flags"} <= artifact_types
+    assert {"brief", "prd", "epics", "epics_stories_ac"} <= artifact_types
     assert {"test_scenarios", "test_cases", "traceability_matrix", "test_gaps"} <= artifact_types
 
 
@@ -656,13 +656,11 @@ def test_jira_structural_fixture_workflow(client):
     assert decomposition.status_code == 200
     artifacts = {artifact["artifact_type"]: artifact["content"] for artifact in decomposition.json()["artifacts"]}
 
-    assert "# Jira Fixture Project User Stories" in artifacts["stories"]
-    assert "as a business user, i want change request intake" in artifacts["stories"].lower()
-    assert "# Jira Fixture Project Acceptance Criteria" in artifacts["acceptance_criteria"]
-    assert "The system supports change request intake." in artifacts["acceptance_criteria"]
-    assert "Existing issue alignment" in artifacts["acceptance_criteria"]
-    assert "# Jira Fixture Project Requirement Quality Flags" in artifacts["quality_flags"]
-    assert "Exception path" in artifacts["quality_flags"]
+    assert "# Jira Fixture Project Epics + Stories + Acceptance Criteria" in artifacts["epics_stories_ac"]
+    assert "as a business user, i want change request intake" in artifacts["epics_stories_ac"].lower()
+    assert "The system supports change request intake." in artifacts["epics_stories_ac"]
+    assert "Existing issue alignment" in artifacts["epics_stories_ac"]
+    assert "Exception path" in artifacts["epics_stories_ac"]
 
     workspace = client.get(f"/api/projects/{project_id}/workspace").json()
     assert workspace["project"]["target_issue_id"] == "ABC-123"
@@ -744,11 +742,11 @@ def test_project_decomposition_endpoint_generates_downstream_artifacts(client):
     assert response.status_code == 200
     payload = response.json()["artifacts"]
     artifact_types = {artifact["artifact_type"] for artifact in payload}
-    assert {"epics", "stories", "acceptance_criteria", "quality_flags"} <= artifact_types
+    assert {"epics", "epics_stories_ac"} <= artifact_types
 
     workspace = client.get(f"/api/projects/{project_id}/workspace").json()
     stored_types = {artifact["artifact_type"] for artifact in workspace["artifacts"]}
-    assert {"epics", "stories", "acceptance_criteria", "quality_flags"} <= stored_types
+    assert {"epics", "epics_stories_ac"} <= stored_types
 
 
 def test_artifact_review_feedback_endpoints(client):

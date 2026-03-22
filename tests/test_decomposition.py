@@ -21,7 +21,7 @@ def test_build_decomposition_package_generates_expected_sections():
     package = build_decomposition_package(workspace)
 
     assert "Alert review" in package["epics"]
-    assert "ST-01" in package["stories"]
-    assert "Only supervisors can change thresholds." in package["stories"] or "Threshold control" in package["stories"]
-    assert "Live floor timing" in package["acceptance_criteria"]
-    assert "Config ownership" in package["quality_flags"]
+    assert "ST-01" in package["epics_stories_ac"]
+    assert "Only supervisors can change thresholds." in package["epics_stories_ac"] or "Threshold control" in package["epics_stories_ac"]
+    assert "Live floor timing" in package["epics_stories_ac"]
+    assert "Config ownership" in package["epics_stories_ac"]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Iterable
 
 from openai import OpenAI
@@ -242,3 +243,197 @@ class ExpertAgent:
                 "operator_notes",
             ],
         }
+
+    def synthesize_artifact(
+        self,
+        *,
+        api_key: str,
+        artifact_type: str,
+        workspace: dict[str, object],
+    ) -> str:
+        project = workspace["project"]
+        sessions = workspace.get("sessions", [])
+        knowledge = workspace.get("knowledge", [])
+        documents = workspace.get("documents", [])
+
+        def trim(value: object, limit: int = 5000) -> str:
+            text = str(value or "").strip()
+            if len(text) > limit:
+                return f"{text[:limit].rstrip()}..."
+            return text
+
+        document_blocks: list[str] = []
+        for document in documents[:6]:
+            document_blocks.append(
+                "\n".join(
+                    [
+                        f"Source title: {document.get('title', 'Untitled source')}",
+                        f"Source type: {document.get('source_type', 'source')}",
+                        trim(document.get("content", ""), 6000),
+                    ]
+                )
+            )
+
+        session_blocks: list[str] = []
+        for session in sessions[:8]:
+            session_blocks.append(
+                "\n".join(
+                    [
+                        f"Session title: {session.get('title', 'Untitled session')}",
+                        f"Mode/status: {session.get('interaction_mode', 'unknown')} / {session.get('status', 'unknown')}",
+                        f"Participant: {session.get('participant_name', '')} ({session.get('participant_role', '')})",
+                        trim(session.get("summary", ""), 1500),
+                        trim(session.get("supporting_context", ""), 2500),
+                    ]
+                )
+            )
+
+        knowledge_blocks: list[str] = []
+        for entry in knowledge[:40]:
+            knowledge_blocks.append(
+                f"{entry.get('entry_type', 'entry')}: {entry.get('title', '')} - {trim(entry.get('content', ''), 1000)}"
+            )
+
+        artifact_label = artifact_type.replace("_", " ").title()
+        project_summary = "\n".join(
+            [
+                f"Project name: {project.get('name', '')}",
+                f"Project type: {project.get('project_type', '')}",
+                f"Summary: {project.get('description', '')}",
+                f"Organizations: {', '.join(project.get('organizations', []))}",
+                f"Verticals: {', '.join(project.get('verticals', []))}",
+                f"Business context: {project.get('platform_context', '')}",
+            ]
+        )
+
+        artifact_instruction_map = {
+            "prd": "\n".join(
+                [
+                    "Create a polished PRD that interprets the source materials instead of copying them.",
+                    "Do not echo spreadsheet separators, page numbers, or raw transcript noise.",
+                    "Synthesize the content into concise product language.",
+                    "Use markdown headings and flat bullet lists. Avoid markdown tables unless absolutely necessary.",
+                    "If a section is weak or unknown, say so briefly with a clear TBD-style statement.",
+                    "Use these sections in this order:",
+                    "- Business Context / Rationale",
+                    "- Problem Statement",
+                    "- Objective",
+                    "- User Persona",
+                    "- Success Metrics",
+                    "- Configuration",
+                    "- Functional Requirements",
+                    "- BI Application / Reports",
+                    "- Impact on Other Features",
+                    "- Future Scope",
+                    "- Notes for QA",
+                    "- Questions",
+                ]
+            ),
+            "executive_summary": "\n".join(
+                [
+                    "Create an executive summary for leadership.",
+                    "Keep it concise, synthesized, and decision-oriented.",
+                    "Do not use horizontal rules.",
+                    "Do not use ChatGPT-style section names like 'Why It Matters Now'.",
+                    "Use these sections in order:",
+                    "- Initiative Summary",
+                    "- Business Importance",
+                    "- Expected Business Impact",
+                    "- Delivery Considerations",
+                    "- Key Risks or Open Questions",
+                ]
+            ),
+            "product_brief": "\n".join(
+                [
+                    "Create a product brief for product and delivery stakeholders.",
+                    "Use these sections in order:",
+                    "- Overview",
+                    "- Problem to Solve",
+                    "- Users and Operators",
+                    "- Desired Outcomes",
+                    "- Solution Shape",
+                    "- Dependencies and Risks",
+                ]
+            ),
+            "sow": "\n".join(
+                [
+                    "Create a scope-of-work style artifact.",
+                    "Use these sections in order:",
+                    "- Scope Summary",
+                    "- In Scope",
+                    "- Out of Scope",
+                    "- Assumptions",
+                    "- Dependencies",
+                    "- Delivery Risks",
+                ]
+            ),
+            "epics": "\n".join(
+                [
+                    "Create a clean epic set for engineering planning.",
+                    "Return a short intro followed by a flat list of epics with one-sentence intent and key acceptance focus.",
+                ]
+            ),
+            "epics_stories_ac": "\n".join(
+                [
+                    "Create an engineering handoff package with epics, stories, and acceptance criteria.",
+                    "Use markdown headings and bullets only.",
+                    "For each epic include user stories and concise acceptance criteria.",
+                ]
+            ),
+        }
+
+        artifact_instructions = artifact_instruction_map.get(
+            artifact_type,
+            f"Create a polished {artifact_label} from the project context. Synthesize rather than copy. Keep it structured and concise.",
+        )
+
+        client = OpenAI(api_key=api_key)
+        response = client.responses.create(
+            model=self.model,
+            input=[
+                {
+                    "role": "system",
+                    "content": [
+                        {
+                            "type": "input_text",
+                            "text": "\n".join(
+                                [
+                                    "You are Expert Agent, producing product-delivery artifacts from discovery inputs.",
+                                    artifact_instructions,
+                                    "Write in clean business/product language.",
+                                    "Avoid raw OCR noise, document boilerplate, and transcript filler.",
+                                    "Prefer interpretation, synthesis, and structured clarity.",
+                                    "",
+                                    "PRD reference template:",
+                                    self.prd_template,
+                                ]
+                            ),
+                        }
+                    ],
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_text",
+                            "text": "\n\n".join(
+                                [
+                                    "Project summary",
+                                    project_summary,
+                                    "Knowledge entries",
+                                    "\n".join(knowledge_blocks) or "No structured knowledge entries available.",
+                                    "Discovery sessions",
+                                    "\n\n".join(session_blocks) or "No session summaries available.",
+                                    "Source materials",
+                                    "\n\n".join(document_blocks) or "No source materials available.",
+                                ]
+                            ),
+                        }
+                    ],
+                },
+            ],
+        )
+        output = response.output_text.strip()
+        output = re.sub(r"(?m)^\s*---+\s*$", "", output)
+        output = re.sub(r"\n{3,}", "\n\n", output).strip()
+        return output

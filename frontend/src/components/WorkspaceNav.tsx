@@ -5,7 +5,7 @@ import SearchIcon from '@mui/icons-material/Search'
 import { Box, Button, Chip, FormControl, InputAdornment, InputLabel, MenuItem, Select, Stack, TextField, Typography } from '@mui/material'
 import { useMemo, useState } from 'react'
 
-import { navItems, verticalOptions, type NavKey, type Project } from '../types'
+import { verticalOptions, type Project } from '../types'
 
 type WorkspaceNavProps = {
   projectName: string
@@ -14,10 +14,8 @@ type WorkspaceNavProps = {
   agentName: string
   projects: Project[]
   selectedProjectId: number | null
-  activeNav: NavKey
   onCreateProject: () => void
   onSelectProject: (projectId: number) => void
-  onSelectNav: (key: NavKey) => void
 }
 
 export function WorkspaceNav({
@@ -27,10 +25,8 @@ export function WorkspaceNav({
   agentName,
   projects,
   selectedProjectId,
-  activeNav,
   onCreateProject,
   onSelectProject,
-  onSelectNav,
 }: WorkspaceNavProps) {
   const [search, setSearch] = useState('')
   const [verticalFilter, setVerticalFilter] = useState('')
@@ -40,7 +36,8 @@ export function WorkspaceNav({
   const filteredProjects = useMemo(() => {
     return projects.filter((project) => {
       const matchesName = !search.trim() || project.name.toLowerCase().includes(search.trim().toLowerCase())
-      const matchesVertical = !verticalFilter || project.verticals.includes(verticalFilter)
+      const projectVerticals = project.verticals ?? []
+      const matchesVertical = !verticalFilter || projectVerticals.includes(verticalFilter)
       return matchesName && matchesVertical
     })
   }, [projects, search, verticalFilter])
@@ -126,7 +123,7 @@ export function WorkspaceNav({
                         onClick={() => onSelectProject(project.id)}
                       >
                         <strong>{project.name}</strong>
-                        <span>{project.verticals.join(' · ') || 'No verticals set'}</span>
+                        <span>{(project.verticals ?? []).join(' · ') || 'No verticals set'}</span>
                       </button>
                     ))}
                   </Box>
@@ -147,7 +144,7 @@ export function WorkspaceNav({
                         onClick={() => onSelectProject(project.id)}
                       >
                         <strong>{project.name}</strong>
-                        <span>{project.verticals.join(' · ') || 'No verticals set'}</span>
+                        <span>{(project.verticals ?? []).join(' · ') || 'No verticals set'}</span>
                       </button>
                     ))}
                   </Box>
@@ -157,19 +154,6 @@ export function WorkspaceNav({
           )}
         </Box>
       </Box>
-      <nav className="workspace-nav__menu">
-        <Typography className="eyebrow">Inside current project</Typography>
-        {navItems.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            className={`workspace-nav__item ${activeNav === item.key ? 'is-active' : ''}`}
-            onClick={() => onSelectNav(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
     </aside>
   )
 }
