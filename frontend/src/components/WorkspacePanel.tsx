@@ -70,12 +70,14 @@ type WorkspacePanelProps = {
   selectedSourceId: number | null
   savingSourceMaterial: boolean
   creatingSession: boolean
+  interviewingSession: boolean
   newSessionTitle: string
   newSessionMode: string
   newSessionSmeId: number | ''
   newSessionSummary: string
   newSessionTopic: string
   newSessionTimestamp: string
+  interviewMessage: string
   showSmeForm: boolean
   showSessionForm: boolean
   showSourceForm: boolean
@@ -122,6 +124,9 @@ type WorkspacePanelProps = {
   onChangeNewSessionTopic: (value: string) => void
   onChangeNewSessionTimestamp: (value: string) => void
   onToggleTranscriptRecording: () => void
+  onChangeInterviewMessage: (value: string) => void
+  onStartInterview: () => void
+  onSendInterviewMessage: () => void
   onChangeSmeName: (value: string) => void
   onChangeSmePhoneCountry: (value: string) => void
   onChangeSmeWhatsappPhone: (value: string) => void
@@ -582,7 +587,12 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                   </Typography>
                   <Box className="session-messages">
                     {props.selectedSessionDetail.messages.length === 0 ? (
-                      <Typography className="panel-note">No session messages captured yet.</Typography>
+                      <Stack spacing={1.5}>
+                        <Typography className="panel-note">No session messages captured yet.</Typography>
+                        <Button variant="contained" onClick={props.onStartInterview} disabled={props.interviewingSession}>
+                          {props.interviewingSession ? 'Starting…' : 'Start Interview'}
+                        </Button>
+                      </Stack>
                     ) : (
                       props.selectedSessionDetail.messages.map((message, index) => (
                         <Box key={`${message.role}-${index}`} className={`session-message session-message--${message.role}`}>
@@ -592,6 +602,23 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                       ))
                     )}
                   </Box>
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ mt: 2 }}>
+                    <TextField
+                      label="Respond as the SME"
+                      value={props.interviewMessage}
+                      onChange={(event) => props.onChangeInterviewMessage(event.target.value)}
+                      multiline
+                      minRows={2}
+                      fullWidth
+                    />
+                    <Button
+                      variant="contained"
+                      onClick={props.onSendInterviewMessage}
+                      disabled={props.interviewingSession || !props.interviewMessage.trim()}
+                    >
+                      {props.interviewingSession ? 'Sending…' : 'Send'}
+                    </Button>
+                  </Stack>
                 </>
               ) : (
                 <Typography className="panel-note">Select a session to review details.</Typography>

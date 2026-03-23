@@ -147,10 +147,11 @@ class ExpertAgent:
         ]
 
         for message in messages:
+            content_type = "output_text" if message["role"] == "assistant" else "input_text"
             input_items.append(
                 {
                     "role": message["role"],
-                    "content": [{"type": "input_text", "text": message["content"]}],
+                    "content": [{"type": content_type, "text": message["content"]}],
                 }
             )
 

@@ -1,0 +1,5 @@
+Junket workflow discovery notes
+
+- Operators need junket-aware chip validation in cage and table flows.
+- The system should preserve source context and prompt for missing details.
+- Reporting needs drilldown by junket, agent, table, and gaming date.

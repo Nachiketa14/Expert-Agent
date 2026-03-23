@@ -168,6 +168,11 @@ class DiscoverySessionRequest(BaseModel):
     sme_profile_id: Optional[int] = None
 
 
+class SessionInterviewRequest(BaseModel):
+    api_key: str = ""
+    message: str = ""
+
+
 class KnowledgeEntryRequest(BaseModel):
     project_id: int
     entry_type: str
@@ -569,6 +574,59 @@ def get_discovery_session(session_id: int) -> dict[str, object]:
     if not session:
         raise HTTPException(status_code=404, detail="Session not found.")
     return {"session": session}
+
+
+@app.post("/api/sessions/{session_id}/interview")
+def continue_session_interview(session_id: int, request: SessionInterviewRequest) -> dict[str, object]:
+    session = session_store.get_discovery_session_detail(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found.")
+
+    api_key = request.api_key.strip() or settings.openai_api_key
+    if not api_key:
+        raise HTTPException(status_code=400, detail="OpenAI API key is not configured.")
+
+    workspace = session_store.project_workspace(int(session["project_id"]))
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    history = list(session.get("messages", []))
+    prompt = request.message.strip() or "Begin the interview. Ask the first question only."
+    if request.message.strip():
+        session_store.add_session_message(session_id, "user", request.message.strip())
+        history.append({"role": "user", "content": request.message.strip()})
+
+    documents = workspace.get("documents", [])[:6]
+    doc_context = "\n".join(
+        f"- {document.get('title', 'Untitled source')} ({document.get('source_type', 'source')})"
+        for document in documents
+    )
+    enhanced_context = "\n\n".join(
+        part
+        for part in [
+            str(session.get("supporting_context", "")).strip(),
+            f"Project summary: {workspace['project'].get('description', '')}".strip(),
+            f"Source materials in scope:\n{doc_context}" if doc_context else "",
+        ]
+        if part
+    )
+
+    try:
+        reply = agent.chat(
+            api_key=api_key,
+            initiative_name=str(session.get("initiative_name", "") or workspace["project"].get("name", "")),
+            participant_name=str(session.get("participant_name", "") or "SME"),
+            participant_role=str(session.get("participant_role", "") or "product"),
+            topic=str(session.get("topic", "") or workspace["project"].get("name", "")),
+            supporting_context=enhanced_context,
+            messages=history + ([] if request.message.strip() else [{"role": "user", "content": prompt}]),
+        )
+    except Exception as exc:  # pragma: no cover
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    session_store.add_session_message(session_id, "assistant", reply)
+    updated = session_store.get_discovery_session_detail(session_id)
+    return {"session": updated, "reply": reply}
 
 
 @app.delete("/api/sessions/{session_id}")

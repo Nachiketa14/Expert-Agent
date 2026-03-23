@@ -37,6 +37,7 @@ import {
   testTwilioConnection,
   uploadProjectDocument,
   validateJpd,
+  continueSessionInterview,
 } from './api'
 import { ProjectSetupPanel } from './components/ProjectSetupPanel'
 import { SettingsDrawer } from './components/SettingsDrawer'
@@ -206,6 +207,7 @@ export default function App() {
   const [selectedSourceId, setSelectedSourceId] = useState<number | null>(null)
   const [editingSmeId, setEditingSmeId] = useState<number | null>(null)
   const [creatingSession, setCreatingSession] = useState(false)
+  const [interviewingSession, setInterviewingSession] = useState(false)
   const [editingSessionId, setEditingSessionId] = useState<number | null>(null)
   const [newSessionTitle, setNewSessionTitle] = useState('')
   const [newSessionMode, setNewSessionMode] = useState('async')
@@ -213,6 +215,7 @@ export default function App() {
   const [newSessionSummary, setNewSessionSummary] = useState('')
   const [newSessionTopic, setNewSessionTopic] = useState('')
   const [newSessionTimestamp, setNewSessionTimestamp] = useState(new Date().toISOString().slice(0, 16))
+  const [interviewMessage, setInterviewMessage] = useState('')
   const [recordingSupported, setRecordingSupported] = useState(false)
   const [isRecordingTranscript, setIsRecordingTranscript] = useState(false)
   const [editingSourceId, setEditingSourceId] = useState<number | null>(null)
@@ -827,6 +830,32 @@ export default function App() {
       setActiveNav('sessions')
     } finally {
       setCreatingSession(false)
+    }
+  }
+
+  async function handleStartInterview() {
+    if (!selectedSessionId) return
+    setInterviewingSession(true)
+    try {
+      const detail = await continueSessionInterview(selectedSessionId, { api_key: openAiKey.trim(), message: '' })
+      setSelectedSessionDetail(detail)
+    } finally {
+      setInterviewingSession(false)
+    }
+  }
+
+  async function handleSendInterviewMessage() {
+    if (!selectedSessionId || !interviewMessage.trim()) return
+    setInterviewingSession(true)
+    try {
+      const detail = await continueSessionInterview(selectedSessionId, {
+        api_key: openAiKey.trim(),
+        message: interviewMessage.trim(),
+      })
+      setSelectedSessionDetail(detail)
+      setInterviewMessage('')
+    } finally {
+      setInterviewingSession(false)
     }
   }
 
@@ -1547,12 +1576,14 @@ export default function App() {
               selectedSourceId={selectedSourceId}
               savingSourceMaterial={savingSourceMaterial}
               creatingSession={creatingSession}
+              interviewingSession={interviewingSession}
               newSessionTitle={newSessionTitle}
               newSessionMode={newSessionMode}
               newSessionSmeId={newSessionSmeId}
               newSessionSummary={newSessionSummary}
               newSessionTopic={newSessionTopic}
               newSessionTimestamp={newSessionTimestamp}
+              interviewMessage={interviewMessage}
               showSmeForm={showSmeForm}
               showSessionForm={showSessionForm}
               showSourceForm={showSourceForm}
@@ -1609,6 +1640,9 @@ export default function App() {
               onChangeNewSessionTopic={setNewSessionTopic}
               onChangeNewSessionTimestamp={setNewSessionTimestamp}
               onToggleTranscriptRecording={toggleTranscriptRecording}
+              onChangeInterviewMessage={setInterviewMessage}
+              onStartInterview={() => void handleStartInterview()}
+              onSendInterviewMessage={() => void handleSendInterviewMessage()}
               onChangeSmeName={setSmeName}
               onChangeSmePhoneCountry={handleChangeSmePhoneCountry}
               onChangeSmeWhatsappPhone={handleChangeSmeWhatsappPhone}

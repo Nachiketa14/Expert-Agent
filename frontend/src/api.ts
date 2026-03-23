@@ -95,6 +95,18 @@ export async function fetchSessionDetail(sessionId: number): Promise<DiscoverySe
   return payload.session
 }
 
+export async function continueSessionInterview(sessionId: number, data: {
+  api_key?: string
+  message?: string
+}): Promise<DiscoverySessionDetail> {
+  const payload = await getJson<{ session: DiscoverySessionDetail }>(`/api/sessions/${sessionId}/interview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+  return payload.session
+}
+
 async function seedDefaultWorkspace(projectId: number) {
   await Promise.all(
     defaultSessionSeed.map((session) =>
