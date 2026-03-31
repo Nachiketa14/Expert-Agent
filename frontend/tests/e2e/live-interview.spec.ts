@@ -41,7 +41,7 @@ test.describe('Live interview', () => {
     await expect(page.locator('.session-message--assistant').last()).toBeVisible({ timeout: 60_000 })
 
     await page.getByLabel('Respond as the SME').fill('The cage and table teams need junket-specific controls embedded in the existing workflows.')
-    await page.getByRole('button', { name: 'Send' }).click()
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(page.locator('.session-message--assistant')).toHaveCount(2, { timeout: 60_000 })
   })
 })

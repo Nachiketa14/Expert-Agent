@@ -32,9 +32,6 @@ export async function createProject(page: Page, options?: {
   if (options?.plan) {
     await page.getByLabel(options?.projectType === 'change_request_discovery' ? 'PLAN' : 'Plan ID or URL').fill(options.plan)
   }
-  if (options?.confluenceDestination) {
-    await page.getByLabel('Confluence destination URL').fill(options.confluenceDestination)
-  }
   if (options?.organization) {
     await page.getByLabel('Organizations').click()
     await page.getByRole('option', { name: options.organization }).click()

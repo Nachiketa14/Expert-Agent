@@ -36,6 +36,9 @@ class SessionStore:
                 project[key] = []
         return project
 
+    def _normalize_actor(self, actor_name: str | None) -> str:
+        return (actor_name or "").strip()
+
     def _init_db(self) -> None:
         with self._connect() as conn:
             conn.execute(
@@ -87,6 +90,8 @@ class SessionStore:
                     platform_context TEXT NOT NULL DEFAULT '',
                     organizations TEXT NOT NULL DEFAULT '[]',
                     verticals TEXT NOT NULL DEFAULT '[]',
+                    created_by TEXT NOT NULL DEFAULT '',
+                    updated_by TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
@@ -106,6 +111,8 @@ class SessionStore:
                 "target_issue_id": "ALTER TABLE projects ADD COLUMN target_issue_id TEXT NOT NULL DEFAULT ''",
                 "organizations": "ALTER TABLE projects ADD COLUMN organizations TEXT NOT NULL DEFAULT '[]'",
                 "verticals": "ALTER TABLE projects ADD COLUMN verticals TEXT NOT NULL DEFAULT '[]'",
+                "created_by": "ALTER TABLE projects ADD COLUMN created_by TEXT NOT NULL DEFAULT ''",
+                "updated_by": "ALTER TABLE projects ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''",
             }.items():
                 if column_name not in project_columns:
                     conn.execute(sql)
@@ -117,9 +124,13 @@ class SessionStore:
                     title TEXT NOT NULL,
                     source_type TEXT NOT NULL DEFAULT 'uploaded',
                     content TEXT NOT NULL DEFAULT '',
+                    reference_link TEXT NOT NULL DEFAULT '',
+                    external_key TEXT NOT NULL DEFAULT '',
                     file_name TEXT NOT NULL DEFAULT '',
                     mime_type TEXT NOT NULL DEFAULT '',
                     storage_path TEXT NOT NULL DEFAULT '',
+                    created_by TEXT NOT NULL DEFAULT '',
+                    updated_by TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(project_id) REFERENCES projects(id)
@@ -131,9 +142,13 @@ class SessionStore:
                 for row in conn.execute("PRAGMA table_info(project_documents)").fetchall()
             }
             for column_name, sql in {
+                "reference_link": "ALTER TABLE project_documents ADD COLUMN reference_link TEXT NOT NULL DEFAULT ''",
+                "external_key": "ALTER TABLE project_documents ADD COLUMN external_key TEXT NOT NULL DEFAULT ''",
                 "file_name": "ALTER TABLE project_documents ADD COLUMN file_name TEXT NOT NULL DEFAULT ''",
                 "mime_type": "ALTER TABLE project_documents ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''",
                 "storage_path": "ALTER TABLE project_documents ADD COLUMN storage_path TEXT NOT NULL DEFAULT ''",
+                "created_by": "ALTER TABLE project_documents ADD COLUMN created_by TEXT NOT NULL DEFAULT ''",
+                "updated_by": "ALTER TABLE project_documents ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''",
             }.items():
                 if column_name not in document_columns:
                     conn.execute(sql)
@@ -155,6 +170,8 @@ class SessionStore:
                     initiative_name TEXT NOT NULL DEFAULT '',
                     topic TEXT NOT NULL DEFAULT '',
                     supporting_context TEXT NOT NULL DEFAULT '',
+                    created_by TEXT NOT NULL DEFAULT '',
+                    updated_by TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(project_id) REFERENCES projects(id),
@@ -175,6 +192,8 @@ class SessionStore:
                 "initiative_name": "ALTER TABLE discovery_sessions ADD COLUMN initiative_name TEXT NOT NULL DEFAULT ''",
                 "topic": "ALTER TABLE discovery_sessions ADD COLUMN topic TEXT NOT NULL DEFAULT ''",
                 "supporting_context": "ALTER TABLE discovery_sessions ADD COLUMN supporting_context TEXT NOT NULL DEFAULT ''",
+                "created_by": "ALTER TABLE discovery_sessions ADD COLUMN created_by TEXT NOT NULL DEFAULT ''",
+                "updated_by": "ALTER TABLE discovery_sessions ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''",
             }.items():
                 if column_name not in discovery_columns:
                     conn.execute(sql)
@@ -236,6 +255,8 @@ class SessionStore:
                     generation_status TEXT NOT NULL DEFAULT 'stale',
                     refresh_note TEXT NOT NULL DEFAULT '',
                     last_generated_at TEXT,
+                    created_by TEXT NOT NULL DEFAULT '',
+                    updated_by TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(project_id) REFERENCES projects(id)
@@ -252,6 +273,8 @@ class SessionStore:
                 "refresh_note": "ALTER TABLE project_artifacts ADD COLUMN refresh_note TEXT NOT NULL DEFAULT ''",
                 "last_generated_at": "ALTER TABLE project_artifacts ADD COLUMN last_generated_at TEXT",
                 "target_url": "ALTER TABLE project_artifacts ADD COLUMN target_url TEXT NOT NULL DEFAULT ''",
+                "created_by": "ALTER TABLE project_artifacts ADD COLUMN created_by TEXT NOT NULL DEFAULT ''",
+                "updated_by": "ALTER TABLE project_artifacts ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''",
             }.items():
                 if column_name not in artifact_columns:
                     conn.execute(sql)
@@ -290,6 +313,8 @@ class SessionStore:
                     vertical TEXT NOT NULL DEFAULT '',
                     expertise TEXT NOT NULL DEFAULT '',
                     notes TEXT NOT NULL DEFAULT '',
+                    created_by TEXT NOT NULL DEFAULT '',
+                    updated_by TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
@@ -305,6 +330,10 @@ class SessionStore:
                 conn.execute("ALTER TABLE sme_profiles ADD COLUMN email TEXT NOT NULL DEFAULT ''")
             if "organization" not in sme_columns:
                 conn.execute("ALTER TABLE sme_profiles ADD COLUMN organization TEXT NOT NULL DEFAULT ''")
+            if "created_by" not in sme_columns:
+                conn.execute("ALTER TABLE sme_profiles ADD COLUMN created_by TEXT NOT NULL DEFAULT ''")
+            if "updated_by" not in sme_columns:
+                conn.execute("ALTER TABLE sme_profiles ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS project_smes (
@@ -313,6 +342,8 @@ class SessionStore:
                     sme_profile_id INTEGER NOT NULL,
                     scope TEXT NOT NULL DEFAULT '',
                     notes TEXT NOT NULL DEFAULT '',
+                    created_by TEXT NOT NULL DEFAULT '',
+                    updated_by TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(project_id, sme_profile_id),
@@ -321,6 +352,14 @@ class SessionStore:
                 )
                 """
             )
+            project_sme_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(project_smes)").fetchall()
+            }
+            if "created_by" not in project_sme_columns:
+                conn.execute("ALTER TABLE project_smes ADD COLUMN created_by TEXT NOT NULL DEFAULT ''")
+            if "updated_by" not in project_sme_columns:
+                conn.execute("ALTER TABLE project_smes ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''")
 
     def get_session(self, phone: str, project_id: Optional[int] = None) -> dict[str, Any]:
         return self.get_channel_session(phone, channel_type="whatsapp", project_id=project_id)
@@ -372,7 +411,7 @@ class SessionStore:
             rows = conn.execute(
                 """
                 SELECT id, name, project_type, description, creator, collaborators, plan_id, confluence_page_url, cr_id, target_issue_id,
-                       default_agent, platform_context, organizations, verticals, created_at, updated_at
+                       default_agent, platform_context, organizations, verticals, created_by, updated_by, created_at, updated_at
                 FROM projects
                 ORDER BY updated_at DESC, name ASC
                 """
@@ -385,7 +424,7 @@ class SessionStore:
                 """
                 SELECT ds.id, ds.project_id, ds.sme_profile_id, ds.title, ds.session_timestamp, ds.interaction_mode, ds.channel_type, ds.channel_key,
                        ds.status, ds.summary, ds.participant_name, ds.participant_role, ds.initiative_name, ds.topic,
-                       ds.supporting_context, ds.created_at, ds.updated_at,
+                       ds.supporting_context, ds.created_by, ds.updated_by, ds.created_at, ds.updated_at,
                        sp.name AS sme_name, sp.role_mode AS sme_role, sp.vertical AS sme_vertical
                 FROM discovery_sessions ds
                 LEFT JOIN sme_profiles sp ON sp.id = ds.sme_profile_id
@@ -402,7 +441,7 @@ class SessionStore:
                 """
                 SELECT ds.id, ds.project_id, ds.sme_profile_id, ds.title, ds.session_timestamp, ds.interaction_mode, ds.channel_type, ds.channel_key,
                        ds.status, ds.summary, ds.participant_name, ds.participant_role, ds.initiative_name, ds.topic,
-                       ds.supporting_context, ds.created_at, ds.updated_at,
+                       ds.supporting_context, ds.created_by, ds.updated_by, ds.created_at, ds.updated_at,
                        sp.name AS sme_name, sp.role_mode AS sme_role, sp.vertical AS sme_vertical
                 FROM discovery_sessions ds
                 LEFT JOIN sme_profiles sp ON sp.id = ds.sme_profile_id
@@ -434,9 +473,11 @@ class SessionStore:
         supporting_context: str = "",
         session_id: Optional[int] = None,
         sme_profile_id: Optional[int] = None,
+        actor_name: str = "",
     ) -> dict[str, Any]:
         if sme_profile_id:
-            self.assign_sme_to_project(project_id=project_id, sme_profile_id=sme_profile_id)
+            self.assign_sme_to_project(project_id=project_id, sme_profile_id=sme_profile_id, actor_name=actor_name)
+        actor = self._normalize_actor(actor_name)
         payload = {
             "project_id": project_id,
             "sme_profile_id": sme_profile_id,
@@ -452,11 +493,11 @@ class SessionStore:
             "initiative_name": initiative_name.strip(),
             "topic": topic.strip(),
             "supporting_context": supporting_context.strip(),
+            "actor_name": actor,
         }
         with self._connect() as conn:
             if session_id:
-                conn.execute(
-                    """
+                update_sql = """
                     UPDATE discovery_sessions
                     SET sme_profile_id = :sme_profile_id,
                         title = :title,
@@ -472,14 +513,20 @@ class SessionStore:
                         topic = :topic,
                         supporting_context = :supporting_context,
                         updated_at = CURRENT_TIMESTAMP
+                """
+                if actor:
+                    update_sql += ", updated_by = :actor_name"
+                update_sql += """
                     WHERE id = :session_id AND project_id = :project_id
-                    """,
+                """
+                conn.execute(
+                    update_sql,
                     {**payload, "session_id": session_id},
                 )
                 row = conn.execute(
                     """
                     SELECT id, project_id, sme_profile_id, title, session_timestamp, interaction_mode, channel_type, channel_key, status, summary,
-                           participant_name, participant_role, initiative_name, topic, supporting_context, created_at, updated_at
+                           participant_name, participant_role, initiative_name, topic, supporting_context, created_by, updated_by, created_at, updated_at
                     FROM discovery_sessions
                     WHERE id = ? AND project_id = ?
                     """,
@@ -490,16 +537,16 @@ class SessionStore:
                     """
                     INSERT INTO discovery_sessions
                     (project_id, sme_profile_id, title, session_timestamp, interaction_mode, channel_type, channel_key, status, summary,
-                     participant_name, participant_role, initiative_name, topic, supporting_context)
+                     participant_name, participant_role, initiative_name, topic, supporting_context, created_by, updated_by)
                     VALUES (:project_id, :sme_profile_id, :title, :session_timestamp, :interaction_mode, :channel_type, :channel_key, :status, :summary,
-                            :participant_name, :participant_role, :initiative_name, :topic, :supporting_context)
+                            :participant_name, :participant_role, :initiative_name, :topic, :supporting_context, :actor_name, :actor_name)
                     """,
                     payload,
                 )
                 row = conn.execute(
                     """
                     SELECT id, project_id, sme_profile_id, title, session_timestamp, interaction_mode, channel_type, channel_key, status, summary,
-                           participant_name, participant_role, initiative_name, topic, supporting_context, created_at, updated_at
+                           participant_name, participant_role, initiative_name, topic, supporting_context, created_by, updated_by, created_at, updated_at
                     FROM discovery_sessions
                     WHERE id = last_insert_rowid()
                     """
@@ -511,7 +558,7 @@ class SessionStore:
             row = conn.execute(
                 """
                 SELECT id, project_id, sme_profile_id, title, session_timestamp, interaction_mode, channel_type, channel_key, status, summary,
-                       participant_name, participant_role, initiative_name, topic, supporting_context, created_at, updated_at
+                       participant_name, participant_role, initiative_name, topic, supporting_context, created_by, updated_by, created_at, updated_at
                 FROM discovery_sessions
                 WHERE id = ?
                 """,
@@ -619,22 +666,29 @@ class SessionStore:
             supporting_context=merged.get("supporting_context", ""),
         )
 
-    def add_session_message(self, session_id: int, role: str, content: str) -> None:
+    def add_session_message(self, session_id: int, role: str, content: str, actor_name: str = "") -> None:
+        actor = self._normalize_actor(actor_name)
         with self._connect() as conn:
             conn.execute(
                 "INSERT INTO session_messages (session_id, role, content) VALUES (?, ?, ?)",
                 (session_id, role, content),
             )
-            conn.execute(
-                "UPDATE discovery_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (session_id,),
-            )
+            if actor:
+                conn.execute(
+                    "UPDATE discovery_sessions SET updated_at = CURRENT_TIMESTAMP, updated_by = ? WHERE id = ?",
+                    (actor, session_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE discovery_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (session_id,),
+                )
 
-    def get_session_messages(self, session_id: int, limit: int = 24) -> list[dict[str, str]]:
+    def get_session_messages(self, session_id: int, limit: int = 24) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT role, content
+                SELECT id, role, content
                 FROM session_messages
                 WHERE session_id = ?
                 ORDER BY id DESC
@@ -643,6 +697,38 @@ class SessionStore:
                 (session_id, limit),
             ).fetchall()
         return [dict(row) for row in reversed(rows)]
+
+    def update_session_message(self, message_id: int, *, content: str, actor_name: str = "") -> Optional[dict[str, Any]]:
+        actor = self._normalize_actor(actor_name)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE session_messages
+                SET content = ?
+                WHERE id = ?
+                """,
+                (content.strip(), message_id),
+            )
+            row = conn.execute(
+                """
+                SELECT id, session_id, role, content
+                FROM session_messages
+                WHERE id = ?
+                """,
+                (message_id,),
+            ).fetchone()
+            if row:
+                if actor:
+                    conn.execute(
+                        "UPDATE discovery_sessions SET updated_at = CURRENT_TIMESTAMP, updated_by = ? WHERE id = ?",
+                        (actor, row["session_id"]),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE discovery_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (row["session_id"],),
+                    )
+        return dict(row) if row else None
 
     def reset_channel_session(self, channel_key: str, *, channel_type: str = "whatsapp") -> None:
         session = self.get_channel_session(channel_key, channel_type=channel_type)
@@ -742,7 +828,7 @@ class SessionStore:
             rows = conn.execute(
                 """
                 SELECT id, project_id, artifact_type, title, content, review_status, generation_status,
-                       refresh_note, target_url, last_generated_at, created_at, updated_at
+                       refresh_note, target_url, last_generated_at, created_by, updated_by, created_at, updated_at
                 FROM project_artifacts
                 WHERE project_id = ?
                 ORDER BY updated_at DESC, title ASC
@@ -762,14 +848,16 @@ class SessionStore:
         generation_status: str = "stale",
         refresh_note: str = "",
         target_url: str = "",
+        actor_name: str = "",
     ) -> dict[str, Any]:
+        actor = self._normalize_actor(actor_name)
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO project_artifacts (
-                    project_id, artifact_type, title, content, review_status, generation_status, refresh_note, target_url
+                    project_id, artifact_type, title, content, review_status, generation_status, refresh_note, target_url, created_by, updated_by
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
@@ -780,12 +868,14 @@ class SessionStore:
                     generation_status.strip() or "stale",
                     refresh_note.strip(),
                     target_url.strip(),
+                    actor,
+                    actor,
                 ),
             )
             row = conn.execute(
                 """
                 SELECT id, project_id, artifact_type, title, content, review_status, generation_status,
-                       refresh_note, target_url, last_generated_at, created_at, updated_at
+                       refresh_note, target_url, last_generated_at, created_by, updated_by, created_at, updated_at
                 FROM project_artifacts
                 WHERE id = last_insert_rowid()
                 """
@@ -797,7 +887,7 @@ class SessionStore:
             row = conn.execute(
                 """
                 SELECT id, project_id, artifact_type, title, content, review_status, generation_status,
-                       refresh_note, target_url, last_generated_at, created_at, updated_at
+                       refresh_note, target_url, last_generated_at, created_by, updated_by, created_at, updated_at
                 FROM project_artifacts
                 WHERE id = ?
                 """,
@@ -886,9 +976,11 @@ class SessionStore:
         refresh_note: Optional[str] = None,
         target_url: Optional[str] = None,
         mark_generated: bool = False,
+        actor_name: str = "",
     ) -> Optional[dict[str, Any]]:
         updates: list[str] = []
         params: list[Any] = []
+        actor = self._normalize_actor(actor_name)
 
         if content is not None:
             updates.append("content = ?")
@@ -907,6 +999,9 @@ class SessionStore:
             params.append(target_url.strip())
         if mark_generated:
             updates.append("last_generated_at = CURRENT_TIMESTAMP")
+        if actor:
+            updates.append("updated_by = ?")
+            params.append(actor)
 
         if not updates:
             return self.get_project_artifact(artifact_id)
@@ -926,7 +1021,7 @@ class SessionStore:
             row = conn.execute(
                 """
                 SELECT id, project_id, artifact_type, title, content, review_status, generation_status,
-                       refresh_note, target_url, last_generated_at, created_at, updated_at
+                       refresh_note, target_url, last_generated_at, created_by, updated_by, created_at, updated_at
                 FROM project_artifacts
                 WHERE id = ?
                 """,
@@ -971,7 +1066,7 @@ class SessionStore:
             row = conn.execute(
                 """
                 SELECT id, name, project_type, description, creator, collaborators, plan_id, confluence_page_url, cr_id, target_issue_id,
-                       default_agent, platform_context, organizations, verticals, created_at, updated_at
+                       default_agent, platform_context, organizations, verticals, created_by, updated_by, created_at, updated_at
                 FROM projects
                 WHERE id = ?
                 """,
@@ -995,7 +1090,9 @@ class SessionStore:
         platform_context: str = "",
         organizations: Optional[list[str]] = None,
         verticals: Optional[list[str]] = None,
+        actor_name: str = "",
     ) -> dict[str, Any]:
+        actor = self._normalize_actor(actor_name)
         payload = {
             "name": name.strip(),
             "project_type": project_type.strip() or "full_discovery",
@@ -1010,14 +1107,16 @@ class SessionStore:
             "platform_context": platform_context.strip(),
             "organizations": json.dumps(sorted({item.strip() for item in (organizations or []) if item.strip()})),
             "verticals": json.dumps(sorted({item.strip() for item in (verticals or []) if item.strip()})),
+            "created_by": actor,
+            "updated_by": actor,
         }
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO projects (name, project_type, description, creator, collaborators, plan_id, confluence_page_url, cr_id,
-                                      target_issue_id, default_agent, platform_context, organizations, verticals)
+                                      target_issue_id, default_agent, platform_context, organizations, verticals, created_by, updated_by)
                 VALUES (:name, :project_type, :description, :creator, :collaborators, :plan_id, :confluence_page_url, :cr_id,
-                        :target_issue_id, :default_agent, :platform_context, :organizations, :verticals)
+                        :target_issue_id, :default_agent, :platform_context, :organizations, :verticals, :created_by, :updated_by)
                 ON CONFLICT(name) DO UPDATE SET
                     project_type = excluded.project_type,
                     description = excluded.description,
@@ -1031,12 +1130,13 @@ class SessionStore:
                     platform_context = excluded.platform_context,
                     organizations = excluded.organizations,
                     verticals = excluded.verticals,
+                    updated_by = excluded.updated_by,
                     updated_at = CURRENT_TIMESTAMP
                 """,
                 payload,
             )
             row = conn.execute(
-                "SELECT id, name, project_type, description, creator, collaborators, plan_id, confluence_page_url, cr_id, target_issue_id, default_agent, platform_context, organizations, verticals, created_at, updated_at FROM projects WHERE name = ?",
+                "SELECT id, name, project_type, description, creator, collaborators, plan_id, confluence_page_url, cr_id, target_issue_id, default_agent, platform_context, organizations, verticals, created_by, updated_by, created_at, updated_at FROM projects WHERE name = ?",
                 (payload["name"],),
             ).fetchone()
         return self._decode_project_row(row) or payload
@@ -1045,7 +1145,8 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, project_id, title, source_type, content, file_name, mime_type, storage_path, created_at, updated_at
+                SELECT id, project_id, title, source_type, content, reference_link, external_key, file_name, mime_type, storage_path,
+                       created_by, updated_by, created_at, updated_at
                 FROM project_documents
                 WHERE project_id = ?
                 ORDER BY updated_at DESC, title ASC
@@ -1061,29 +1162,38 @@ class SessionStore:
         title: str,
         source_type: str = "uploaded",
         content: str,
+        reference_link: str = "",
+        external_key: str = "",
         file_name: str = "",
         mime_type: str = "",
         storage_path: str = "",
+        actor_name: str = "",
     ) -> dict[str, Any]:
+        actor = self._normalize_actor(actor_name)
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO project_documents (project_id, title, source_type, content, file_name, mime_type, storage_path)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO project_documents (project_id, title, source_type, content, reference_link, external_key, file_name, mime_type, storage_path, created_by, updated_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
                     title.strip(),
                     source_type.strip() or "uploaded",
                     content.strip(),
+                    reference_link.strip(),
+                    external_key.strip(),
                     file_name.strip(),
                     mime_type.strip(),
                     storage_path.strip(),
+                    actor,
+                    actor,
                 ),
             )
             row = conn.execute(
                 """
-                SELECT id, project_id, title, source_type, content, file_name, mime_type, storage_path, created_at, updated_at
+                SELECT id, project_id, title, source_type, content, reference_link, external_key, file_name, mime_type, storage_path,
+                       created_by, updated_by, created_at, updated_at
                 FROM project_documents
                 WHERE id = last_insert_rowid()
                 """
@@ -1094,11 +1204,25 @@ class SessionStore:
         with self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT id, project_id, title, source_type, content, file_name, mime_type, storage_path, created_at, updated_at
+                SELECT id, project_id, title, source_type, content, reference_link, external_key, file_name, mime_type, storage_path,
+                       created_by, updated_by, created_at, updated_at
                 FROM project_documents
                 WHERE id = ?
                 """,
                 (document_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_project_document_by_external_key(self, project_id: int, external_key: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, project_id, title, source_type, content, reference_link, external_key, file_name, mime_type, storage_path,
+                       created_by, updated_by, created_at, updated_at
+                FROM project_documents
+                WHERE project_id = ? AND external_key = ?
+                """,
+                (project_id, external_key.strip()),
             ).fetchone()
         return dict(row) if row else None
 
@@ -1109,30 +1233,43 @@ class SessionStore:
         title: str,
         source_type: str,
         content: str,
+        reference_link: str = "",
+        external_key: str = "",
         file_name: str = "",
         mime_type: str = "",
         storage_path: str = "",
+        actor_name: str = "",
     ) -> Optional[dict[str, Any]]:
+        actor = self._normalize_actor(actor_name)
         with self._connect() as conn:
-            conn.execute(
-                """
+            update_sql = """
                 UPDATE project_documents
-                SET title = ?, source_type = ?, content = ?, file_name = ?, mime_type = ?, storage_path = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-                """,
-                (
-                    title.strip(),
-                    source_type.strip() or "uploaded",
-                    content.strip(),
-                    file_name.strip(),
-                    mime_type.strip(),
-                    storage_path.strip(),
-                    document_id,
-                ),
+                SET title = ?, source_type = ?, content = ?, reference_link = ?, external_key = ?, file_name = ?, mime_type = ?, storage_path = ?, updated_at = CURRENT_TIMESTAMP
+            """
+            if actor:
+                update_sql += ", updated_by = ?"
+            update_sql += " WHERE id = ?"
+            params: list[Any] = [
+                title.strip(),
+                source_type.strip() or "uploaded",
+                content.strip(),
+                reference_link.strip(),
+                external_key.strip(),
+                file_name.strip(),
+                mime_type.strip(),
+                storage_path.strip(),
+            ]
+            if actor:
+                params.append(actor)
+            params.append(document_id)
+            conn.execute(
+                update_sql,
+                params,
             )
             row = conn.execute(
                 """
-                SELECT id, project_id, title, source_type, content, file_name, mime_type, storage_path, created_at, updated_at
+                SELECT id, project_id, title, source_type, content, reference_link, external_key, file_name, mime_type, storage_path,
+                       created_by, updated_by, created_at, updated_at
                 FROM project_documents
                 WHERE id = ?
                 """,
@@ -1199,7 +1336,7 @@ class SessionStore:
                        email,
                        COALESCE(NULLIF(linkedin_content, ''), linkedin_url, '') AS linkedin_content,
                        title, organization, team, role_mode, vertical, expertise, notes,
-                       created_at, updated_at
+                       created_by, updated_by, created_at, updated_at
                 FROM sme_profiles
                 ORDER BY updated_at DESC, name ASC
                 """
@@ -1215,7 +1352,7 @@ class SessionStore:
                        email,
                        COALESCE(NULLIF(linkedin_content, ''), linkedin_url, '') AS linkedin_content,
                        title, organization, team, role_mode, vertical, expertise, notes,
-                       created_at, updated_at
+                       created_by, updated_by, created_at, updated_at
                 FROM sme_profiles
                 WHERE id = ?
                 """,
@@ -1230,22 +1367,25 @@ class SessionStore:
         sme_profile_id: int,
         scope: str = "",
         notes: str = "",
+        actor_name: str = "",
     ) -> dict[str, Any]:
+        actor = self._normalize_actor(actor_name)
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO project_smes (project_id, sme_profile_id, scope, notes)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO project_smes (project_id, sme_profile_id, scope, notes, created_by, updated_by)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(project_id, sme_profile_id) DO UPDATE SET
                     scope = excluded.scope,
                     notes = excluded.notes,
+                    updated_by = excluded.updated_by,
                     updated_at = CURRENT_TIMESTAMP
                 """,
-                (project_id, sme_profile_id, scope.strip(), notes.strip()),
+                (project_id, sme_profile_id, scope.strip(), notes.strip(), actor, actor),
             )
             row = conn.execute(
                 """
-                SELECT ps.id, ps.project_id, ps.sme_profile_id, ps.scope, ps.notes, ps.created_at, ps.updated_at,
+                SELECT ps.id, ps.project_id, ps.sme_profile_id, ps.scope, ps.notes, ps.created_by, ps.updated_by, ps.created_at, ps.updated_at,
                        sp.name,
                        CASE WHEN sp.whatsapp_phone LIKE 'contact:%' THEN '' ELSE sp.whatsapp_phone END AS whatsapp_phone,
                        sp.email,
@@ -1264,7 +1404,7 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT ps.id AS project_sme_id, ps.project_id, ps.scope, ps.notes, ps.created_at, ps.updated_at,
+                SELECT ps.id AS project_sme_id, ps.project_id, ps.scope, ps.notes, ps.created_by, ps.updated_by, ps.created_at, ps.updated_at,
                        sp.id, sp.name,
                        CASE WHEN sp.whatsapp_phone LIKE 'contact:%' THEN '' ELSE sp.whatsapp_phone END AS whatsapp_phone,
                        sp.email,
@@ -1312,7 +1452,7 @@ class SessionStore:
             rows = conn.execute(
                 """
                 SELECT p.id, p.name, p.project_type, p.description, p.creator, p.collaborators, p.plan_id, p.cr_id,
-                       p.target_issue_id, p.default_agent, p.platform_context, p.organizations, p.verticals, p.created_at, p.updated_at
+                       p.target_issue_id, p.default_agent, p.platform_context, p.organizations, p.verticals, p.created_by, p.updated_by, p.created_at, p.updated_at
                 FROM project_smes ps
                 JOIN projects p ON p.id = ps.project_id
                 WHERE ps.sme_profile_id = ?
@@ -1395,7 +1535,7 @@ class SessionStore:
                        email,
                        COALESCE(NULLIF(linkedin_content, ''), linkedin_url, '') AS linkedin_content,
                        title, organization, team, role_mode, vertical, expertise, notes,
-                       created_at, updated_at
+                       created_by, updated_by, created_at, updated_at
                 FROM sme_profiles
                 WHERE whatsapp_phone = ?
                 """,
@@ -1456,7 +1596,9 @@ class SessionStore:
         vertical: str = "",
         expertise: str = "",
         notes: str = "",
+        actor_name: str = "",
     ) -> dict[str, Any]:
+        actor = self._normalize_actor(actor_name)
         payload = {
             "name": name.strip(),
             "whatsapp_phone": whatsapp_phone.strip() or f"contact:{email.strip().lower()}",
@@ -1469,11 +1611,11 @@ class SessionStore:
             "vertical": vertical.strip(),
             "expertise": expertise.strip(),
             "notes": notes.strip(),
+            "actor_name": actor,
         }
         with self._connect() as conn:
             if profile_id:
-                conn.execute(
-                    """
+                update_sql = """
                     UPDATE sme_profiles
                     SET name = :name,
                         whatsapp_phone = :whatsapp_phone,
@@ -1487,16 +1629,20 @@ class SessionStore:
                         expertise = :expertise,
                         notes = :notes,
                         updated_at = CURRENT_TIMESTAMP
-                    WHERE id = :profile_id
-                    """,
+                """
+                if actor:
+                    update_sql += ", updated_by = :actor_name"
+                update_sql += " WHERE id = :profile_id"
+                conn.execute(
+                    update_sql,
                     {**payload, "profile_id": profile_id},
                 )
             else:
                 conn.execute(
                     """
                     INSERT INTO sme_profiles
-                    (name, whatsapp_phone, email, linkedin_content, title, organization, team, role_mode, vertical, expertise, notes)
-                    VALUES (:name, :whatsapp_phone, :email, :linkedin_content, :title, :organization, :team, :role_mode, :vertical, :expertise, :notes)
+                    (name, whatsapp_phone, email, linkedin_content, title, organization, team, role_mode, vertical, expertise, notes, created_by, updated_by)
+                    VALUES (:name, :whatsapp_phone, :email, :linkedin_content, :title, :organization, :team, :role_mode, :vertical, :expertise, :notes, :actor_name, :actor_name)
                     ON CONFLICT(whatsapp_phone) DO UPDATE SET
                         name = excluded.name,
                         email = excluded.email,
@@ -1508,6 +1654,7 @@ class SessionStore:
                         vertical = excluded.vertical,
                         expertise = excluded.expertise,
                         notes = excluded.notes,
+                        updated_by = excluded.updated_by,
                         updated_at = CURRENT_TIMESTAMP
                     """,
                     payload,

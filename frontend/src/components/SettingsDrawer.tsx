@@ -30,6 +30,7 @@ type SettingsDrawerProps = {
   openAiKey: string
   twilioSid: string
   twilioToken: string
+  operatorName: string
   openAiStatus: ServiceStatus
   twilioStatus: ServiceStatus
   serverOpenAiAvailable: boolean
@@ -49,6 +50,7 @@ type SettingsDrawerProps = {
   onChangeOpenAiKey: (value: string) => void
   onChangeTwilioSid: (value: string) => void
   onChangeTwilioToken: (value: string) => void
+  onChangeOperatorName: (value: string) => void
   onSelectProject: (projectId: number) => void
   onChangeProjectName: (value: string) => void
   onChangeProjectType: (value: string) => void
@@ -64,6 +66,7 @@ type SettingsDrawerProps = {
   onTestOpenAi: () => void
   onSaveTwilio: () => void
   onTestTwilio: () => void
+  onSaveOperator: () => void
   onSaveProject: () => void
 }
 
@@ -164,6 +167,16 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
 
           {tab === 2 ? (
             <Stack spacing={2}>
+              <TextField
+                label="Operator name"
+                value={props.operatorName}
+                onChange={(event) => props.onChangeOperatorName(event.target.value)}
+                fullWidth
+                helperText="Used for audit trail entries such as who created sessions, sources, and outputs."
+              />
+              <Button variant="outlined" onClick={props.onSaveOperator}>
+                Save operator
+              </Button>
               <FormControl fullWidth>
                 <InputLabel id="drawer-project-select-label">Current project</InputLabel>
                 <Select

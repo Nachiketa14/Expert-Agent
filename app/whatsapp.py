@@ -24,6 +24,8 @@ def format_whatsapp_help() -> str:
     return (
         "Expert Agent is ready. You can reply in plain language.\n\n"
         "Useful commands:\n"
+        "pause\n"
+        "resume\n"
         "role: table_games | cage_operations | game_designer | finance | compliance | marketing | analytics | architecture | qe | product\n"
         "topic: <what we are discussing>\n"
         "initiative: <initiative name>\n"
@@ -45,6 +47,32 @@ async def download_twilio_media(url: str, *, account_sid: str = "", auth_token: 
         response = await client.get(url)
         response.raise_for_status()
         return response.content
+
+
+async def send_whatsapp_message(
+    *,
+    account_sid: str,
+    auth_token: str,
+    from_number: str,
+    to_number: str,
+    body: str,
+) -> dict[str, object]:
+    if not account_sid or not auth_token:
+        raise HTTPException(status_code=400, detail="Twilio sending is not configured on the server.")
+    from_value = from_number if from_number.startswith("whatsapp:") else f"whatsapp:{from_number}"
+    to_value = to_number if to_number.startswith("whatsapp:") else f"whatsapp:{to_number}"
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Messages.json"
+    async with httpx.AsyncClient(timeout=30.0, auth=(account_sid, auth_token)) as client:
+        response = await client.post(
+            url,
+            data={
+                "From": from_value,
+                "To": to_value,
+                "Body": body,
+            },
+        )
+        response.raise_for_status()
+        return response.json()
 
 
 async def handle_whatsapp_webhook(
@@ -96,6 +124,16 @@ async def handle_whatsapp_webhook(
     if lower_body in {"reset", "/reset"}:
         session_store.reset_session(from_number)
         response.message("Session reset. Send 'role: ...' and 'topic: ...' when you're ready, or just start talking.")
+        return Response(content=str(response), media_type="application/xml")
+
+    if lower_body in {"pause", "/pause"}:
+        session = session_store.update_session(from_number, status="paused")
+        response.message(f"{session.get('title', 'Session')} is paused. Send resume when you're ready to continue.")
+        return Response(content=str(response), media_type="application/xml")
+
+    if lower_body in {"resume", "/resume"}:
+        session = session_store.update_session(from_number, status="in_progress")
+        response.message(f"{session.get('title', 'Session')} resumed. Reply in plain language to continue.")
         return Response(content=str(response), media_type="application/xml")
 
     if lower_body in {"summary", "/summary"}:
@@ -169,6 +207,10 @@ async def handle_whatsapp_webhook(
 
     if not body:
         response.message("I didn't receive any text yet. You can answer in plain language or send 'help'.")
+        return Response(content=str(response), media_type="application/xml")
+
+    if session.get("status") == "paused":
+        response.message("This session is paused. Send resume when you're ready to continue.")
         return Response(content=str(response), media_type="application/xml")
 
     session_store.add_message(from_number, "user", body)

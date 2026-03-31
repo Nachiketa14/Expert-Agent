@@ -208,11 +208,80 @@ These items improve confidence and reduce pilot friction, but they are not as cr
 - Recommended implementation:
   - API and service tests
 
+### BA-016 Confluence-backed reference document ingestion
+
+- Goal: Let full discovery projects ground interviews and outputs in existing application-suite documentation without manual export/upload.
+- Scope:
+  - import one or more Confluence user-documentation pages directly into `Source Materials`
+  - preserve source URL, page title, and refresh metadata
+  - support manual refresh without requiring continuous sync
+  - distinguish reusable reference docs from project-local uploads
+  - use imported reference docs to improve interview questions and output synthesis
+- Recommended implementation:
+  - Confluence content ingestion service plus project-scoped source-material flows
+  - follow-on prompt and retrieval tuning to treat imported docs as canonical evidence
+- Why this matters:
+  - this is the clearest path to making Expert Agent feel informed about the existing application suite instead of acting only on manually uploaded project files
+
+### BA-017 Baseline product context via MCP or reusable reference packs
+
+- Goal: Let Expert Agent start from standard product context and focus interviews on the project delta.
+- Scope:
+  - support reusable module-level baseline context for areas like Table Dashboard, Cage, Reporting, Audit / Compliance, Configuration, UI patterns, and Game behavior
+  - allow future linkage to an existing MCP-backed company knowledge source when available
+  - classify discovery areas as unchanged, extended, replaced, or unknown
+  - reduce repetitive questioning on stable product patterns
+- Recommended implementation:
+  - module reference-pack selection in projects
+  - baseline-plus-delta prompt behavior
+  - future MCP attachment flow for company-standard Confluence/Jira context
+- Why this matters:
+  - this is the cleanest way to make Expert Agent feel informed about the current application suite without forcing each project to re-upload or re-explain stable product behavior
+
+### BA-018 Source-type-aware Jira publish handling
+
+- Goal: Handle project source materials differently during Jira publish based on the source type instead of treating everything like a file attachment.
+- Scope:
+  - preserve native file formats for uploaded documents, images, and PDFs
+  - route hyperlinks, websites, and similar reference-only sources into richer Jira fields where appropriate
+  - support writing selected reference links into an `Insights` field instead of attaching them as files
+  - distinguish between evidence that should be attached, evidence that should be linked, and evidence that should be summarized
+  - avoid low-value `.txt` attachment fallbacks for source types that do not translate well to attachments
+- Recommended implementation:
+  - add source-type-aware Jira publish rules
+  - map publish behavior by source category
+  - support configurable field routing for link-based evidence such as `Insights`
+- Why this matters:
+  - this keeps Jira Product Discovery publish behavior useful and readable instead of flooding the target issue with low-signal attachments
+
+### BA-019 WhatsApp async SME interview MVP
+
+- Goal: Let a PM create a single-SME async session in the app, invite that SME by WhatsApp, and capture the interview transcript back into the linked project session.
+- Scope:
+  - PM creates the session first in the app
+  - PM assigns exactly one SME with one phone number
+  - PM sends a WhatsApp invite/link from the app
+  - SME interacts only with the agent in WhatsApp for async sessions
+  - inbound and outbound WhatsApp messages are persisted to the existing session transcript
+  - PM can read the stored async transcript in the app
+  - no multi-SME routing; PM creates one session per SME
+- Pause and resume rules:
+  - async WhatsApp sessions can be paused and resumed by the SME
+  - facilitated sessions remain PM-controlled in the app
+  - skip and insert-question remain PM-only controls and are not exposed in WhatsApp
+- Recommended implementation:
+  - add a session-to-SME WhatsApp binding model
+  - add PM-side send-invite flow
+  - reuse the existing session message store for WhatsApp transcript persistence
+  - keep webhook and outbound messaging logic isolated from the rest of the session UI
+- Why this matters:
+  - this is the fastest path to proving that Expert Agent can conduct real asynchronous SME discovery outside the web app while preserving the current project/session model
+
 ## Track 3: After pilot
 
 These items should follow pilot feedback rather than delay it.
 
-### BA-016 Live Confluence sandbox tests
+### BA-018 Live Confluence sandbox tests
 
 - Goal: Validate page creation or update behavior in a safe Confluence space.
 - Scope:
@@ -221,7 +290,7 @@ These items should follow pilot feedback rather than delay it.
   - formatting checks
   - permission failure handling
 
-### BA-017 Live Jira sandbox tests
+### BA-019 Live Jira sandbox tests
 
 - Goal: Validate create and update behavior in a safe Jira project.
 - Scope:
@@ -231,7 +300,7 @@ These items should follow pilot feedback rather than delay it.
   - invalid project key handling
   - permission failure handling
 
-### BA-018 WhatsApp end-to-end channel tests
+### BA-020 WhatsApp end-to-end channel tests
 
 - Goal: Validate the messaging channel in realistic flows.
 - Scope:
@@ -240,7 +309,7 @@ These items should follow pilot feedback rather than delay it.
   - media handling
   - voice note transcription
 
-### BA-019 Browser end-to-end workflow automation
+### BA-021 Browser end-to-end workflow automation
 
 - Goal: Validate complete PM flows through the UI.
 - Scope:
@@ -251,7 +320,7 @@ These items should follow pilot feedback rather than delay it.
   - artifact review
   - testing package generation
 
-### BA-020 Output quality heuristics
+### BA-021 Output quality heuristics
 
 - Goal: Add stronger automated checks for output quality without replacing human review.
 - Scope:

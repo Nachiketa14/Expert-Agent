@@ -16,6 +16,19 @@ import {
   type WorkspaceResponse,
 } from './types'
 
+const OPERATOR_STORAGE_KEY = 'expert-agent-operator-name'
+
+function getOperatorName(): string {
+  if (typeof window === 'undefined') return ''
+  return localStorage.getItem(OPERATOR_STORAGE_KEY)?.trim() ?? ''
+}
+
+function withActor<T extends Record<string, unknown>>(payload: T): T & { actor_name?: string } {
+  const actorName = getOperatorName()
+  if (!actorName) return payload
+  return { ...payload, actor_name: actorName }
+}
+
 async function readError(response: Response): Promise<string> {
   try {
     const payload = (await response.json()) as { detail?: string; message?: string }
@@ -69,7 +82,7 @@ export async function saveProject(project: {
   const payload = await getJson<{ project: Project }>('/api/projects', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(project),
+    body: JSON.stringify(withActor(project)),
   })
   return payload.project
 }
@@ -98,11 +111,47 @@ export async function fetchSessionDetail(sessionId: number): Promise<DiscoverySe
 export async function continueSessionInterview(sessionId: number, data: {
   api_key?: string
   message?: string
+  control_prompt?: string
 }): Promise<DiscoverySessionDetail> {
   const payload = await getJson<{ session: DiscoverySessionDetail }>(`/api/sessions/${sessionId}/interview`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
+    body: JSON.stringify(withActor(data)),
+  })
+  return payload.session
+}
+
+export async function appendSessionMessage(sessionId: number, data: {
+  role: 'user' | 'assistant'
+  content: string
+}): Promise<DiscoverySessionDetail> {
+  const payload = await getJson<{ session: DiscoverySessionDetail }>(`/api/sessions/${sessionId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(withActor(data)),
+  })
+  return payload.session
+}
+
+export async function sendWhatsAppInvite(sessionId: number, data: {
+  app_base_url?: string
+  phone?: string
+}): Promise<{ session: DiscoverySessionDetail; invite: { to: string; from: string; session_url: string; message_sid: string; status: string } }> {
+  return getJson<{ session: DiscoverySessionDetail; invite: { to: string; from: string; session_url: string; message_sid: string; status: string } }>(
+    `/api/sessions/${sessionId}/whatsapp/invite`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(withActor(data)),
+    },
+  )
+}
+
+export async function updateSessionMessage(messageId: number, content: string): Promise<DiscoverySessionDetail> {
+  const payload = await getJson<{ session: DiscoverySessionDetail }>(`/api/session-messages/${messageId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(withActor({ content })),
   })
   return payload.session
 }
@@ -113,7 +162,7 @@ async function seedDefaultWorkspace(projectId: number) {
       fetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project_id: projectId, ...session }),
+        body: JSON.stringify(withActor({ project_id: projectId, ...session })),
       }),
     ),
   )
@@ -131,7 +180,7 @@ async function seedDefaultWorkspace(projectId: number) {
       fetch('/api/artifacts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project_id: projectId, ...artifact }),
+        body: JSON.stringify(withActor({ project_id: projectId, ...artifact })),
       }),
     ),
   )
@@ -140,7 +189,7 @@ async function seedDefaultWorkspace(projectId: number) {
       fetch(`/api/projects/${projectId}/documents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(document),
+        body: JSON.stringify(withActor(document)),
       }),
     ),
   )
@@ -185,7 +234,7 @@ export async function saveSme(profile: {
   const payload = await getJson<{ profile: SMEProfile }>('/api/smes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(profile),
+    body: JSON.stringify(withActor(profile)),
   })
   return payload.profile
 }
@@ -196,6 +245,7 @@ export async function saveSession(session: {
   session_timestamp: string
   interaction_mode: string
   channel_type: string
+  channel_key?: string
   status: string
   summary: string
   participant_name: string
@@ -208,7 +258,7 @@ export async function saveSession(session: {
   const payload = await getJson<{ session: DiscoverySessionDetail }>('/api/sessions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(session),
+    body: JSON.stringify(withActor(session)),
   })
   return payload.session
 }
@@ -221,7 +271,7 @@ export async function assignProjectSme(projectId: number, data: {
   const payload = await getJson<{ profile: SMEProfile }>(`/api/projects/${projectId}/smes`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
+    body: JSON.stringify(withActor(data)),
   })
   return payload.profile
 }
@@ -242,7 +292,7 @@ export async function addArtifact(data: {
   const payload = await getJson<{ artifact: Artifact }>('/api/artifacts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
+    body: JSON.stringify(withActor(data)),
   })
   return payload.artifact
 }
@@ -258,13 +308,15 @@ export async function addProjectDocument(projectId: number, data: {
   title: string
   source_type: string
   content: string
-}): Promise<{ id: number; title: string; source_type: string; content: string; file_name?: string; mime_type?: string }> {
-  const payload = await getJson<{ document: { id: number; title: string; source_type: string; content: string; file_name?: string; mime_type?: string } }>(
+  reference_link?: string
+  external_key?: string
+}): Promise<{ id: number; title: string; source_type: string; content: string; reference_link?: string; external_key?: string; file_name?: string; mime_type?: string }> {
+  const payload = await getJson<{ document: { id: number; title: string; source_type: string; content: string; reference_link?: string; external_key?: string; file_name?: string; mime_type?: string } }>(
     `/api/projects/${projectId}/documents`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+      body: JSON.stringify(withActor(data)),
     },
   )
   return payload.document
@@ -276,14 +328,16 @@ export async function uploadProjectDocument(projectId: number, data: {
   source_type: string
   content: string
   file: File
-}): Promise<{ id: number; title: string; source_type: string; content: string; file_name?: string; mime_type?: string }> {
+}): Promise<{ id: number; title: string; source_type: string; content: string; reference_link?: string; external_key?: string; file_name?: string; mime_type?: string }> {
   const form = new FormData()
   form.append('file', data.file)
   form.append('title', data.title)
   form.append('source_type', data.source_type)
   form.append('content', data.content)
   if (data.document_id) form.append('document_id', String(data.document_id))
-  const payload = await getJson<{ document: { id: number; title: string; source_type: string; content: string; file_name?: string; mime_type?: string } }>(
+  const actorName = getOperatorName()
+  if (actorName) form.append('actor_name', actorName)
+  const payload = await getJson<{ document: { id: number; title: string; source_type: string; content: string; reference_link?: string; external_key?: string; file_name?: string; mime_type?: string } }>(
     `/api/projects/${projectId}/documents/upload`,
     {
       method: 'POST',
@@ -297,6 +351,47 @@ export async function deleteProjectDocument(documentId: number): Promise<{ delet
   return getJson(`/api/documents/${documentId}`, {
     method: 'DELETE',
   })
+}
+
+export async function importJiraIssueDocuments(projectId: number, issueValues: string[]): Promise<Array<{ id: number; title: string; source_type: string; content: string }>> {
+  const payload = await getJson<{ documents: Array<{ id: number; title: string; source_type: string; content: string }> }>(
+    `/api/projects/${projectId}/documents/import-jira`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(withActor({ issue_values: issueValues })),
+    },
+  )
+  return payload.documents
+}
+
+export async function importWebsiteDocument(
+  projectId: number,
+  url: string,
+  documentId?: number,
+  notes = '',
+): Promise<{ id: number; title: string; source_type: string; content: string; reference_link?: string }> {
+  const payload = await getJson<{ document: { id: number; title: string; source_type: string; content: string; reference_link?: string } }>(
+    `/api/projects/${projectId}/documents/import-website`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(withActor({ url, document_id: documentId, notes })),
+    },
+  )
+  return payload.document
+}
+
+export async function refreshJiraIssueDocument(documentId: number): Promise<{ id: number; title: string; source_type: string; content: string }> {
+  const payload = await getJson<{ document: { id: number; title: string; source_type: string; content: string } }>(
+    `/api/documents/${documentId}/refresh-jira`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(withActor({ issue_values: [] })),
+    },
+  )
+  return payload.document
 }
 
 export async function deleteSession(sessionId: number): Promise<{ deleted: boolean }> {
@@ -340,7 +435,7 @@ export async function refreshArtifact(artifactId: number, refreshNote = '', targ
   const payload = await getJson<{ artifact: Artifact }>(`/api/artifacts/${artifactId}/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_note: refreshNote, target_url: targetUrl, api_key: apiKey }),
+    body: JSON.stringify(withActor({ refresh_note: refreshNote, target_url: targetUrl, api_key: apiKey })),
   })
   return payload.artifact
 }
@@ -349,7 +444,7 @@ export async function reviewArtifact(artifactId: number, reviewStatus: string, r
   const payload = await getJson<{ artifact: Artifact }>(`/api/artifacts/${artifactId}/review`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ review_status: reviewStatus, refresh_note: refreshNote }),
+    body: JSON.stringify(withActor({ review_status: reviewStatus, refresh_note: refreshNote })),
   })
   return payload.artifact
 }
@@ -371,7 +466,7 @@ export async function generateDecomposition(projectId: number, refreshNote = '')
   const payload = await getJson<{ artifacts: Artifact[] }>(`/api/projects/${projectId}/decomposition`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_note: refreshNote }),
+    body: JSON.stringify(withActor({ refresh_note: refreshNote })),
   })
   return payload.artifacts
 }
@@ -380,7 +475,7 @@ export async function generateTestingPackage(projectId: number, refreshNote = ''
   const payload = await getJson<{ artifacts: Artifact[] }>(`/api/projects/${projectId}/testing-package`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_note: refreshNote }),
+    body: JSON.stringify(withActor({ refresh_note: refreshNote })),
   })
   return payload.artifacts
 }
@@ -389,7 +484,7 @@ export async function publishJpd(projectId: number): Promise<{ published: boolea
   return getJson(`/api/projects/${projectId}/publish/jpd`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify(withActor({})),
   })
 }
 
@@ -397,7 +492,7 @@ export async function validateJpd(projectId: number): Promise<{ valid: boolean; 
   return getJson(`/api/projects/${projectId}/validate/jpd`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify(withActor({})),
   })
 }
 
@@ -409,7 +504,7 @@ export async function publishArtifactToConfluence(
   return getJson(`/api/artifacts/${artifactId}/publish/confluence`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ page_url: pageUrl, api_key: apiKey }),
+    body: JSON.stringify(withActor({ page_url: pageUrl, api_key: apiKey })),
   })
 }
 
@@ -417,7 +512,7 @@ export async function saveArtifactTargetUrl(artifactId: number, targetUrl: strin
   const payload = await getJson<{ artifact: Artifact }>(`/api/artifacts/${artifactId}/target-url`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ target_url: targetUrl }),
+    body: JSON.stringify(withActor({ target_url: targetUrl })),
   })
   return payload.artifact
 }
@@ -439,7 +534,7 @@ export async function saveArtifactReviewFeedback(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(feedback),
+      body: JSON.stringify(withActor(feedback)),
     },
   )
 }

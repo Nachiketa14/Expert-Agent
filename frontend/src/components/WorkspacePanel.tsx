@@ -61,16 +61,22 @@ type WorkspacePanelProps = {
   generatingTestingPackage: boolean
   validatingJpd: boolean
   publishingJpd: boolean
+  lastPublishedJpdUrl: string
   artifactReviewRubric: RubricPayload | null
   artifactReviewFeedback: Record<number, ArtifactReviewFeedback | null>
   sourceTitle: string
   sourceType: string
   sourceContent: string
   sourceReferenceLink: string
+  jiraIssueImportText: string
   selectedSourceId: number | null
   savingSourceMaterial: boolean
+  importingJiraIssues: boolean
+  refreshingJiraDocumentId: number | null
   creatingSession: boolean
   interviewingSession: boolean
+  updatingSessionStatus: boolean
+  sendingWhatsAppInvite: boolean
   newSessionTitle: string
   newSessionMode: string
   newSessionSmeId: number | ''
@@ -78,9 +84,15 @@ type WorkspacePanelProps = {
   newSessionTopic: string
   newSessionTimestamp: string
   interviewMessage: string
+  facilitatedQuestion: string
+  editingSessionMessageId: number | null
+  editingSessionMessageContent: string
+  savingSessionMessage: boolean
+  previewArtifactId: number | null
   showSmeForm: boolean
   showSessionForm: boolean
   showSourceForm: boolean
+  showJiraImportForm: boolean
   editingSmeId: number | null
   editingSessionId: number | null
   editingSourceId: number | null
@@ -125,8 +137,19 @@ type WorkspacePanelProps = {
   onChangeNewSessionTimestamp: (value: string) => void
   onToggleTranscriptRecording: () => void
   onChangeInterviewMessage: (value: string) => void
+  onChangeFacilitatedQuestion: (value: string) => void
+  onBeginEditSessionMessage: (messageId: number, content: string) => void
+  onChangeEditingSessionMessageContent: (value: string) => void
+  onCancelEditSessionMessage: () => void
+  onSaveSessionMessageEdit: () => void
   onStartInterview: () => void
   onSendInterviewMessage: () => void
+  onSkipInterviewQuestion: () => void
+  onInsertFacilitatedQuestion: () => void
+  onPauseSession: () => void
+  onResumeSession: () => void
+  onSendWhatsAppInvite: () => void
+  onReturnToProjectList: () => void
   onChangeSmeName: (value: string) => void
   onChangeSmePhoneCountry: (value: string) => void
   onChangeSmeWhatsappPhone: (value: string) => void
@@ -143,6 +166,7 @@ type WorkspacePanelProps = {
   onSaveProjectSme: () => void
   onRefreshArtifact: (artifactId: number, targetUrl?: string) => void
   onPublishConfluenceArtifact: (artifactId: number, pageUrl: string) => void
+  onPreviewArtifact: (artifactId: number | null) => void
   onSaveArtifactTargetUrl: (artifactId: number, targetUrl: string) => void
   onDeleteArtifact: (artifactId: number) => void
   onReviewArtifact: (artifactId: number, reviewStatus: string) => void
@@ -157,9 +181,14 @@ type WorkspacePanelProps = {
   onChangeSourceType: (value: string) => void
   onChangeSourceContent: (value: string) => void
   onChangeSourceReferenceLink: (value: string) => void
+  onChangeJiraIssueImportText: (value: string) => void
   onSelectSource: (sourceId: number) => void
   onUploadSourceMaterial: (file: File | null) => void
   onSaveSourceMaterial: () => void
+  onToggleJiraImportForm: () => void
+  onCancelJiraImport: () => void
+  onImportJiraIssues: () => void
+  onRefreshSelectedJiraSource: () => void
 }
 
 function groupKnowledge(entries: KnowledgeEntry[]) {
@@ -189,6 +218,9 @@ function sourceTypeLabel(value: string) {
   if (value === 'sop') return 'SOP'
   if (value === 'uploaded_document') return 'Uploaded document'
   if (value === 'confluence_page') return 'Confluence page'
+  if (value === 'jira_issue') return 'Jira issue'
+  if (value === 'website') return 'Website'
+  if (value === 'video_link') return 'Video link'
   return sentenceCase(value)
 }
 
@@ -196,6 +228,7 @@ function inferPreviewKind(document?: WorkspaceResponse['documents'][number] | nu
   const mime = (document?.mime_type ?? '').toLowerCase()
   const fileName = (document?.file_name ?? document?.title ?? '').toLowerCase()
   if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|svg)$/.test(fileName)) return 'image'
+  if (mime.startsWith('video/') || /\.(mp4|mov|m4v|webm|avi)$/i.test(fileName) || document?.source_type === 'video_link') return 'video'
   if (mime === 'application/pdf' || /\.pdf$/.test(fileName)) return 'pdf'
   if (mime.includes('text') || /\.(txt|md|csv|json)$/.test(fileName)) return 'text'
   return 'file'
@@ -213,17 +246,30 @@ function sourceTypeBadge(document: WorkspaceResponse['documents'][number]) {
   if (mime.includes('powerpoint') || mime.includes('presentation')) return 'PPTX'
   if (mime.includes('spreadsheet') || mime.includes('excel')) return 'XLSX'
   if (mime.includes('pdf')) return 'PDF'
+  if (mime.startsWith('video/')) return mime.split('/')[1]?.toUpperCase() ?? 'VIDEO'
   if (mime.startsWith('image/')) return mime.split('/')[1]?.toUpperCase() ?? 'IMG'
   if (document.source_type === 'uploaded_document') return 'DOC'
   return sourceTypeLabel(document.source_type)
 }
 
 function canInlinePreview(kind: string) {
-  return kind === 'image' || kind === 'pdf'
+  return kind === 'image' || kind === 'pdf' || kind === 'video'
 }
 
 function isInlineTextSource(value: string) {
-  return value === 'notes' || value === 'transcript' || value === 'confluence_page'
+  return value === 'notes' || value === 'transcript' || value === 'confluence_page' || value === 'jira_issue' || value === 'website'
+}
+
+function toEmbeddableVideoUrl(url: string) {
+  const trimmed = url.trim()
+  if (!trimmed) return ''
+  const youtubeWatch = trimmed.match(/^https?:\/\/(?:www\.)?youtube\.com\/watch\?v=([^&]+)/i)
+  if (youtubeWatch?.[1]) return `https://www.youtube.com/embed/${youtubeWatch[1]}`
+  const youtubeShort = trimmed.match(/^https?:\/\/youtu\.be\/([^?&]+)/i)
+  if (youtubeShort?.[1]) return `https://www.youtube.com/embed/${youtubeShort[1]}`
+  const vimeo = trimmed.match(/^https?:\/\/(?:www\.)?vimeo\.com\/(\d+)/i)
+  if (vimeo?.[1]) return `https://player.vimeo.com/video/${vimeo[1]}`
+  return ''
 }
 
 function effectiveConfluenceFieldValue(
@@ -234,10 +280,31 @@ function effectiveConfluenceFieldValue(
   draftValue: string | undefined,
 ) {
   if (draftValue !== undefined) return draftValue
+  if (artifactTarget.trim()) return artifactTarget
   if (projectType === 'full_discovery' && artifactType === 'prd' && projectDestination.trim()) {
     return projectDestination
   }
-  return artifactTarget || projectDestination
+  return projectDestination
+}
+
+function planTargetUrl(planValue: string, publishedUrl: string) {
+  const published = publishedUrl.trim()
+  if (published) return published
+  const plan = planValue.trim()
+  if (plan.startsWith('http://') || plan.startsWith('https://')) return plan
+  return ''
+}
+
+function formatAuditTimestamp(value?: string | null) {
+  if (!value) return 'Unknown time'
+  const normalized = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`
+  const parsed = new Date(normalized)
+  if (Number.isNaN(parsed.getTime())) return value
+  return parsed.toLocaleString()
+}
+
+function auditLine(label: string, actor?: string, timestamp?: string | null) {
+  return `${label}: ${actor || 'Unknown'} · ${formatAuditTimestamp(timestamp)}`
 }
 
 export function WorkspacePanel(props: WorkspacePanelProps) {
@@ -275,7 +342,9 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
   const selectedSourceTypeBadge = selectedSource ? sourceTypeBadge(selectedSource) : ''
   const visibleArtifactTypes = new Set(standardArtifactSeed(workspace.project.project_type).map((artifact) => artifact.artifact_type))
   const visibleArtifacts = workspace.artifacts.filter((artifact) => visibleArtifactTypes.has(artifact.artifact_type))
+  const effectivePlanUrl = planTargetUrl(workspace.project.plan_id ?? '', props.lastPublishedJpdUrl)
   const knowledgeGroups = groupKnowledge(workspace.knowledge)
+  const previewArtifact = workspace.artifacts.find((artifact) => artifact.id === props.previewArtifactId) ?? null
   const groupedDocuments = workspace.documents.reduce<Record<string, typeof workspace.documents>>((accumulator, document) => {
     const key = document.source_type
     accumulator[key] = accumulator[key] ?? []
@@ -328,6 +397,11 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
             <Box className="summary-row">
               <span className="summary-label">Creator</span>
               <Typography>{workspace.project.creator || 'Not specified'}</Typography>
+            </Box>
+            <Box className="summary-row summary-row--stacked">
+              <span className="summary-label">Audit</span>
+              <Typography>{auditLine('Created', workspace.project.created_by, workspace.project.created_at)}</Typography>
+              <Typography>{auditLine('Updated', workspace.project.updated_by, workspace.project.updated_at)}</Typography>
             </Box>
             <Box className="summary-row">
               <span className="summary-label">Collaborators</span>
@@ -467,6 +541,11 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                     <Typography className="metric-label">Notes</Typography>
                     <Typography>{selectedSme.notes || 'No notes added.'}</Typography>
                   </Box>
+                  <Box className="text-block">
+                    <Typography className="metric-label">Audit</Typography>
+                    <Typography>{auditLine('Added to project', selectedSme.created_by, selectedSme.created_at)}</Typography>
+                    <Typography>{auditLine('Last updated', selectedSme.updated_by, selectedSme.updated_at)}</Typography>
+                  </Box>
                 </Stack>
               ) : (
                 <Typography className="panel-note">Select an SME to review details.</Typography>
@@ -580,28 +659,156 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                 </Stack>
               ) : props.selectedSessionDetail ? (
                 <>
+                  {(() => {
+                    const selectedProfile = workspace.smes.find((profile) => profile.id === props.selectedSessionDetail?.sme_profile_id)
+                    const hasWhatsAppPhone = Boolean(selectedProfile?.whatsapp_phone && !selectedProfile.whatsapp_phone.startsWith('contact:'))
+                    const isAsync = props.selectedSessionDetail.interaction_mode === 'async'
+                    const isWhatsAppBound = props.selectedSessionDetail.channel_type === 'whatsapp' && Boolean(props.selectedSessionDetail.channel_key)
+                    return (
+                      <>
                   <Typography variant="h4">{props.selectedSessionDetail.title}</Typography>
                   <Typography className="panel-note" sx={{ mb: 2 }}>
                     {sentenceCase(props.selectedSessionDetail.interaction_mode)} · {sentenceCase(props.selectedSessionDetail.status)}
                     {props.selectedSessionDetail.topic ? ` · ${props.selectedSessionDetail.topic}` : ''}
                   </Typography>
+                  <Typography className="panel-note" sx={{ mb: 1.5 }}>
+                    {auditLine('Created', props.selectedSessionDetail.created_by, props.selectedSessionDetail.created_at)}
+                  </Typography>
+                  <Typography className="panel-note" sx={{ mb: 2 }}>
+                    {auditLine('Updated', props.selectedSessionDetail.updated_by, props.selectedSessionDetail.updated_at)}
+                  </Typography>
+                  <Stack direction="row" spacing={1} sx={{ mb: 1.5, flexWrap: 'wrap' }}>
+                    <Chip
+                      size="small"
+                      variant={isWhatsAppBound ? 'filled' : 'outlined'}
+                      color={isWhatsAppBound ? 'success' : 'default'}
+                      label={
+                        isWhatsAppBound
+                          ? `WhatsApp linked${props.selectedSessionDetail.channel_key ? ` · ${props.selectedSessionDetail.channel_key.replace(/^whatsapp:/, '')}` : ''}`
+                          : 'Web session'
+                      }
+                    />
+                    {selectedProfile?.name ? <Chip size="small" variant="outlined" label={`SME · ${selectedProfile.name}`} /> : null}
+                  </Stack>
+                  <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap' }}>
+                    {props.selectedSessionDetail.status === 'paused' ? (
+                      <Button variant="outlined" onClick={props.onResumeSession} disabled={props.updatingSessionStatus}>
+                        {props.updatingSessionStatus ? 'Resuming…' : 'Resume'}
+                      </Button>
+                    ) : (
+                      <Button variant="outlined" onClick={props.onPauseSession} disabled={props.updatingSessionStatus}>
+                        {props.updatingSessionStatus ? 'Pausing…' : 'Pause'}
+                      </Button>
+                    )}
+                    {isAsync ? (
+                      <Button
+                        variant="outlined"
+                        disabled={props.sendingWhatsAppInvite || !hasWhatsAppPhone}
+                        onClick={props.onSendWhatsAppInvite}
+                      >
+                        {props.sendingWhatsAppInvite ? 'Sending invite…' : isWhatsAppBound ? 'Resend WhatsApp invite' : 'Send WhatsApp invite'}
+                      </Button>
+                    ) : null}
+                    <Button variant="text" onClick={props.onReturnToProjectList}>
+                      Back to project list
+                    </Button>
+                  </Stack>
+                  {isAsync && !hasWhatsAppPhone ? (
+                    <Alert severity="info" sx={{ mb: 2 }}>
+                      Add a WhatsApp phone number to the selected SME before sending an async WhatsApp invite.
+                    </Alert>
+                  ) : null}
                   <Box className="session-messages">
                     {props.selectedSessionDetail.messages.length === 0 ? (
                       <Stack spacing={1.5}>
                         <Typography className="panel-note">No session messages captured yet.</Typography>
-                        <Button variant="contained" onClick={props.onStartInterview} disabled={props.interviewingSession}>
+                        <Button
+                          variant="contained"
+                          onClick={props.onStartInterview}
+                          disabled={props.interviewingSession}
+                        >
                           {props.interviewingSession ? 'Starting…' : 'Start Interview'}
                         </Button>
                       </Stack>
                     ) : (
-                      props.selectedSessionDetail.messages.map((message, index) => (
-                        <Box key={`${message.role}-${index}`} className={`session-message session-message--${message.role}`}>
-                          <Typography variant="subtitle2">{message.role === 'assistant' ? 'Agent' : 'SME'}</Typography>
-                          <Typography>{message.content}</Typography>
+                      props.selectedSessionDetail.messages.map((message) => (
+                        <Box key={message.id} className={`session-message session-message--${message.role}`}>
+                          <Box className="section-actions" sx={{ mb: 0.5 }}>
+                            <Typography variant="subtitle2">{message.role === 'assistant' ? 'Agent' : 'SME'}</Typography>
+                            {message.role === 'user' ? (
+                              <Button size="small" variant="text" onClick={() => props.onBeginEditSessionMessage(message.id, message.content)}>
+                                Edit
+                              </Button>
+                            ) : null}
+                          </Box>
+                          {props.editingSessionMessageId === message.id ? (
+                            <Stack spacing={1}>
+                              <TextField
+                                value={props.editingSessionMessageContent}
+                                onChange={(event) => props.onChangeEditingSessionMessageContent(event.target.value)}
+                                multiline
+                                minRows={3}
+                                fullWidth
+                              />
+                              <Stack direction="row" spacing={1}>
+                                <Button
+                                  variant="contained"
+                                  size="small"
+                                  onClick={props.onSaveSessionMessageEdit}
+                                  disabled={props.savingSessionMessage || !props.editingSessionMessageContent.trim()}
+                                >
+                                  {props.savingSessionMessage ? 'Saving…' : 'Save answer'}
+                                </Button>
+                                <Button size="small" variant="text" onClick={props.onCancelEditSessionMessage}>
+                                  Cancel
+                                </Button>
+                              </Stack>
+                            </Stack>
+                          ) : (
+                            <Typography>{message.content}</Typography>
+                          )}
                         </Box>
                       ))
                     )}
                   </Box>
+                  {props.selectedSessionDetail.interaction_mode === 'facilitated' ? (
+                    <Stack spacing={1} sx={{ mt: 2 }}>
+                      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1}>
+                        <TextField
+                          label="Respond as the SME"
+                          value={props.interviewMessage}
+                          onChange={(event) => props.onChangeInterviewMessage(event.target.value)}
+                          multiline
+                          minRows={2}
+                          fullWidth
+                        />
+                        <Button
+                          variant="contained"
+                          onClick={props.onSendInterviewMessage}
+                          disabled={props.interviewingSession || !props.interviewMessage.trim()}
+                        >
+                          {props.interviewingSession ? 'Sending…' : 'Send'}
+                        </Button>
+                      </Stack>
+                      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1}>
+                        <TextField
+                          label="Insert question"
+                          value={props.facilitatedQuestion}
+                          onChange={(event) => props.onChangeFacilitatedQuestion(event.target.value)}
+                          multiline
+                          minRows={2}
+                          fullWidth
+                        />
+                        <Button
+                          variant="outlined"
+                          onClick={props.onInsertFacilitatedQuestion}
+                          disabled={props.savingSessionMessage || !props.facilitatedQuestion.trim()}
+                        >
+                          {props.savingSessionMessage ? 'Saving…' : 'Insert question'}
+                        </Button>
+                      </Stack>
+                    </Stack>
+                  ) : (
                   <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ mt: 2 }}>
                     <TextField
                       label="Respond as the SME"
@@ -619,6 +826,31 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                       {props.interviewingSession ? 'Sending…' : 'Send'}
                     </Button>
                   </Stack>
+                  )}
+                  {props.selectedSessionDetail.interaction_mode === 'facilitated' ? (
+                    <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                      <Button
+                        variant="text"
+                        onClick={props.onSkipInterviewQuestion}
+                        disabled={props.interviewingSession}
+                      >
+                        Skip question
+                      </Button>
+                    </Stack>
+                  ) : null}
+                  {props.selectedSessionDetail.status === 'paused' ? (
+                    <Alert severity="info" sx={{ mt: 2 }}>
+                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'flex-start', sm: 'center' }}>
+                        <Typography component="span">This session is paused. Resume it to continue the interview, or return to the project list.</Typography>
+                        <Button size="small" variant="outlined" onClick={props.onReturnToProjectList}>
+                          Return to project list
+                        </Button>
+                      </Stack>
+                    </Alert>
+                  ) : null}
+                      </>
+                    )
+                  })()}
                 </>
               ) : (
                 <Typography className="panel-note">Select a session to review details.</Typography>
@@ -639,9 +871,42 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
               <Box className="list-column">
                 <Box className="section-actions">
                   <Button variant="contained" onClick={props.onBeginNewSource}>New</Button>
+                  {workspace.project.project_type === 'full_discovery' ? (
+                    <Button variant="outlined" onClick={props.onToggleJiraImportForm}>Import Jira issues</Button>
+                  ) : null}
                   <Button variant="outlined" disabled={!selectedSource} onClick={props.onBeginEditSource}>Edit</Button>
+                  <Button
+                    variant="outlined"
+                    disabled={!selectedSource || selectedSource.source_type !== 'jira_issue' || props.refreshingJiraDocumentId === selectedSource.id}
+                    onClick={props.onRefreshSelectedJiraSource}
+                  >
+                    {props.refreshingJiraDocumentId === selectedSource?.id ? 'Refreshing…' : 'Refresh Jira'}
+                  </Button>
                   <Button color="error" variant="outlined" disabled={!selectedSource} onClick={props.onDeleteSelectedSource}>Delete</Button>
                 </Box>
+                {props.showJiraImportForm ? (
+                  <Box className="setup-form setup-form--compact" sx={{ mb: 2 }}>
+                    <Typography variant="h6">Import Jira issues</Typography>
+                    <Typography className="panel-note">
+                      Paste one or more Jira issue keys or URLs. Each issue will be saved as a source material record and can be refreshed manually later.
+                    </Typography>
+                    <TextField
+                      label="Jira issues"
+                      value={props.jiraIssueImportText}
+                      onChange={(event) => props.onChangeJiraIssueImportText(event.target.value)}
+                      placeholder="PLAN-1780&#10;PLAN-1781&#10;https://wdtablesystems.atlassian.net/browse/PLAN-1782"
+                      multiline
+                      minRows={4}
+                      fullWidth
+                    />
+                    <Stack direction="row" spacing={1}>
+                      <Button variant="contained" disabled={props.importingJiraIssues || !props.jiraIssueImportText.trim()} onClick={props.onImportJiraIssues}>
+                        {props.importingJiraIssues ? 'Importing…' : 'Import'}
+                      </Button>
+                      <Button variant="text" onClick={props.onCancelJiraImport}>Cancel</Button>
+                    </Stack>
+                  </Box>
+                ) : null}
                 {workspace.documents.length === 0 ? <Alert severity="info">No source materials have been added yet.</Alert> : null}
                 {Object.entries(groupedDocuments).map(([sourceType, documents]) => (
                   <Box key={sourceType} className="session-group">
@@ -674,11 +939,25 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                           <input
                             hidden
                             type="file"
-                            accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json"
+                            accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json,.mp4,.mov,.m4v,.webm"
                             onChange={(event) => props.onUploadSourceMaterial(event.target.files?.[0] ?? null)}
                           />
                         </Button>
-                        <Button variant="contained" disabled={props.savingSourceMaterial || !props.sourceTitle.trim() || !props.sourceContent.trim()} onClick={props.onSaveSourceMaterial}>
+                        <Button
+                          variant="contained"
+                          disabled={
+                            props.savingSourceMaterial ||
+                            !props.sourceTitle.trim() ||
+                            (
+                              !props.sourceContent.trim() &&
+                              !(
+                                (props.sourceType === 'website' || props.sourceType === 'confluence_page' || props.sourceType === 'video_link') &&
+                                props.sourceReferenceLink.trim()
+                              )
+                            )
+                          }
+                          onClick={props.onSaveSourceMaterial}
+                        >
                           {props.savingSourceMaterial ? 'Saving…' : 'Save'}
                         </Button>
                         <Button variant="text" onClick={props.onCancelSourceForm}>Cancel</Button>
@@ -692,14 +971,23 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                         <MenuItem value="transcript">Transcript</MenuItem>
                         <MenuItem value="uploaded_document">Uploaded document</MenuItem>
                         <MenuItem value="confluence_page">Confluence page</MenuItem>
+                        <MenuItem value="jira_issue">Jira issue</MenuItem>
+                        <MenuItem value="website">Website</MenuItem>
+                        <MenuItem value="video_link">Video link</MenuItem>
                       </Select>
                     </FormControl>
-                    {props.sourceType === 'confluence_page' ? (
-                      <TextField label="Confluence page link" value={props.sourceReferenceLink} onChange={(event) => props.onChangeSourceReferenceLink(event.target.value)} fullWidth />
+                    {props.sourceType === 'confluence_page' || props.sourceType === 'website' || props.sourceType === 'video_link' ? (
+                      <TextField
+                        label={props.sourceType === 'website' ? 'Website URL' : props.sourceType === 'video_link' ? 'Video URL' : 'Confluence page link'}
+                        value={props.sourceReferenceLink}
+                        onChange={(event) => props.onChangeSourceReferenceLink(event.target.value)}
+                        placeholder="https://..."
+                        fullWidth
+                      />
                     ) : null}
                     <TextField label="Content" value={props.sourceContent} onChange={(event) => props.onChangeSourceContent(event.target.value)} multiline minRows={10} fullWidth />
                     <Typography className="panel-note">
-                      Supported uploads: images, PDF, Word, Excel, PowerPoint, text, markdown, CSV, and JSON files.
+                      Supported uploads: images, PDF, Word, Excel, PowerPoint, video, text, markdown, CSV, and JSON files.
                     </Typography>
                   </Box>
                 ) : selectedSource ? (
@@ -711,6 +999,19 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                       </Button>
                     </Box>
                     <Typography className="panel-note" sx={{ mb: 2 }}>{sourceTypeLabel(selectedSource.source_type)}</Typography>
+                    <Typography className="panel-note" sx={{ mb: 0.5 }}>
+                      {auditLine('Added', selectedSource.created_by, selectedSource.created_at)}
+                    </Typography>
+                    <Typography className="panel-note" sx={{ mb: 2 }}>
+                      {auditLine('Updated', selectedSource.updated_by, selectedSource.updated_at)}
+                    </Typography>
+                    {selectedSource.reference_link ? (
+                      <Typography sx={{ mb: 2 }}>
+                        <a href={selectedSource.reference_link} target="_blank" rel="noreferrer">
+                          Open linked source
+                        </a>
+                      </Typography>
+                    ) : null}
                     {isInlineTextSource(selectedSource.source_type) ? (
                       <Box className="source-document-frame">
                         <Typography className="source-document-content">{selectedSource.content}</Typography>
@@ -739,11 +1040,33 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
           </DialogTitle>
           <DialogContent dividers>
             <Stack spacing={2}>
-              {selectedSourceFileUrl ? (
+              {selectedSource?.source_type === 'video_link' && selectedSource.reference_link ? (
+                  toEmbeddableVideoUrl(selectedSource.reference_link) ? (
+                    <Box className="source-preview-media">
+                      <iframe src={toEmbeddableVideoUrl(selectedSource.reference_link)} title={selectedSource?.title ?? 'Video preview'} className="source-preview-frame" allowFullScreen />
+                    </Box>
+                  ) : (
+                    <Box className="source-preview-media">
+                      <Stack spacing={1.5} sx={{ p: 2 }}>
+                        <Typography variant="h6">{selectedSourceTypeBadge || 'Video'} preview</Typography>
+                        <Typography color="text.secondary">
+                          This video link does not support inline embedding here. Use the link below to open it directly.
+                        </Typography>
+                        <Button component="a" href={selectedSource.reference_link} target="_blank" rel="noreferrer" variant="contained">
+                          Open video
+                        </Button>
+                      </Stack>
+                    </Box>
+                  )
+              ) : selectedSourceFileUrl ? (
                 canInlinePreview(selectedSourcePreviewKind) ? (
                   selectedSourcePreviewKind === 'image' ? (
                     <Box className="source-preview-media">
                       <img src={selectedSourceFileUrl} alt={selectedSource?.title ?? 'Source preview'} className="source-preview-image" />
+                    </Box>
+                  ) : selectedSourcePreviewKind === 'video' ? (
+                    <Box className="source-preview-media">
+                      <video controls src={selectedSourceFileUrl} className="source-preview-frame" />
                     </Box>
                   ) : (
                     <Box className="source-preview-media">
@@ -769,10 +1092,11 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                   </Box>
                 )
               ) : null}
-              {(isInlineTextSource(selectedSource?.source_type ?? '') ||
+              {(((isInlineTextSource(selectedSource?.source_type ?? '') && selectedSource?.source_type !== 'video_link') ||
                 selectedSourcePreviewKind === 'text' ||
                 !selectedSourceFileUrl ||
-                (selectedSourceFileUrl && !canInlinePreview(selectedSourcePreviewKind))) ? (
+                (selectedSourceFileUrl && !canInlinePreview(selectedSourcePreviewKind))) &&
+                selectedSource?.source_type !== 'video_link') ? (
                 <Box className="source-document-frame source-document-frame--expanded">
                   <Typography className="source-document-content">{selectedSource?.content ?? ''}</Typography>
                 </Box>
@@ -790,6 +1114,7 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
 
   if (props.activeNav === 'outputs') {
     return (
+      <>
       <Card className="workspace-panel" elevation={0}>
         <CardContent>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} className="artifact-actions" sx={{ mb: 2 }}>
@@ -804,6 +1129,11 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                 <Button variant="contained" disabled={props.publishingJpd} onClick={props.onPublishJpd}>
                   {props.publishingJpd ? 'Publishing…' : 'Publish to JPD'}
                 </Button>
+                {effectivePlanUrl ? (
+                  <Button component="a" href={effectivePlanUrl} target="_blank" rel="noreferrer" variant="text">
+                    Open PLAN
+                  </Button>
+                ) : null}
               </>
             ) : null}
           </Stack>
@@ -824,7 +1154,8 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                     const useProjectDestinationForPrd =
                       workspace.project.project_type === 'full_discovery' &&
                       artifact.artifact_type === 'prd' &&
-                      Boolean((workspace.project.confluence_page_url ?? '').trim())
+                      !(artifact.target_url ?? '').trim() &&
+                      (workspace.project.confluence_page_url ?? '').trim() !== ''
                     return (
                       <>
                   <Box className="session-card__header">
@@ -841,6 +1172,12 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                     {artifact.last_generated_at
                       ? `Last generated ${artifact.last_generated_at.replace('T', ' ').slice(0, 16)}`
                       : 'This artifact is ready to be refreshed from the latest knowledge model.'}
+                  </Typography>
+                  <Typography className="panel-note" sx={{ mt: 0.5 }}>
+                    {auditLine('Created', artifact.created_by, artifact.created_at)}
+                  </Typography>
+                  <Typography className="panel-note">
+                    {auditLine('Updated', artifact.updated_by, artifact.updated_at)}
                   </Typography>
                   {supportsConfluencePublish ? (
                     <>
@@ -862,8 +1199,10 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                         disabled={props.savingArtifactTargetUrlId === artifact.id}
                         helperText={
                           useProjectDestinationForPrd
-                            ? "Using the project Confluence destination for publish. The created page is tracked separately."
-                            : "Use a folder or parent page URL for first publish. After publish, this artifact keeps the created page URL."
+                            ? 'Using the project Confluence destination for first publish.'
+                            : artifact.target_url
+                              ? 'This PRD is already linked to a Confluence page. Publish updates that same page.'
+                              : 'Use a folder or parent page URL for first publish.'
                         }
                       />
                       {openLink ? (
@@ -887,6 +1226,9 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
                       onClick={() => props.onRefreshArtifact(artifact.id)}
                     >
                       {props.refreshingArtifactId === artifact.id ? 'Refreshing…' : 'Update artifact'}
+                    </Button>
+                    <Button variant="outlined" disabled={!artifact.content?.trim()} onClick={() => props.onPreviewArtifact(artifact.id)}>
+                      Preview
                     </Button>
                     {supportsConfluencePublish ? (
                       <Button
@@ -924,6 +1266,22 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
           </Box>
         </CardContent>
       </Card>
+      <Dialog open={Boolean(previewArtifact)} onClose={() => props.onPreviewArtifact(null)} fullWidth maxWidth="md">
+        <DialogTitle>
+          <Box className="dialog-title-row">
+            <span>{previewArtifact?.title ?? 'Artifact preview'}</span>
+            <IconButton aria-label="Close artifact preview" onClick={() => props.onPreviewArtifact(null)}>
+              <CloseIcon />
+            </IconButton>
+          </Box>
+        </DialogTitle>
+        <DialogContent dividers>
+          <Box className="source-document-frame source-document-frame--expanded">
+            <Typography className="source-document-content">{previewArtifact?.content ?? ''}</Typography>
+          </Box>
+        </DialogContent>
+      </Dialog>
+      </>
     )
   }
 

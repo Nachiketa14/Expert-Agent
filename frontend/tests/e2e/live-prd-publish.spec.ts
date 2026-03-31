@@ -21,8 +21,11 @@ test.describe('Live PRD publish', () => {
       creator: 'Playwright',
       organization: 'BCLC',
       vertical: 'Cage Solutions',
-      confluenceDestination,
     })
+
+    await page.getByRole('button', { name: 'Edit' }).click()
+    await page.getByLabel('Confluence destination URL').fill(confluenceDestination!)
+    await page.getByRole('button', { name: 'Save changes' }).click()
 
     await page.getByRole('tab', { name: 'Source Materials' }).click()
     await page.getByRole('button', { name: 'New' }).click()

@@ -35,6 +35,10 @@ export type Project = {
   platform_context: string
   organizations: string[]
   verticals: string[]
+  created_by?: string
+  updated_by?: string
+  created_at?: string
+  updated_at?: string
 }
 
 export type SMEProfile = {
@@ -52,6 +56,10 @@ export type SMEProfile = {
   linkedin_content?: string
   notes?: string
   scope?: string
+  created_by?: string
+  updated_by?: string
+  created_at?: string
+  updated_at?: string
 }
 
 export type DiscoverySession = {
@@ -62,14 +70,20 @@ export type DiscoverySession = {
   session_timestamp?: string
   interaction_mode: string
   channel_type?: string
+  channel_key?: string
   status: string
   summary: string
   sme_name?: string
   sme_role?: string
   sme_vertical?: string
+  created_by?: string
+  updated_by?: string
+  created_at?: string
+  updated_at?: string
 }
 
 export type SessionMessage = {
+  id: number
   role: 'user' | 'assistant'
   content: string
 }
@@ -110,6 +124,10 @@ export type Artifact = {
   refresh_note?: string
   target_url?: string
   last_generated_at?: string | null
+  created_by?: string
+  updated_by?: string
+  created_at?: string
+  updated_at?: string
 }
 
 export type SourceDocument = {
@@ -118,9 +136,13 @@ export type SourceDocument = {
   title: string
   source_type: string
   content: string
+  reference_link?: string
+  external_key?: string
   file_name?: string
   mime_type?: string
   storage_path?: string
+  created_by?: string
+  updated_by?: string
   created_at?: string
   updated_at?: string
 }
@@ -197,21 +219,33 @@ export const roleOptions = [
 ] as const
 
 export const customerOrganizationOptions = [
-  'Bally’s',
-  'Boyd Gaming',
-  'Caesars Entertainment',
-  'Choctaw Casinos & Resorts',
-  'DraftKings at Casino Queen',
-  'FanDuel Casino',
-  'Golden Nugget',
-  'Hard Rock',
-  'MGM Resorts',
-  'Mohegan',
-  'Penn Entertainment',
-  'Potawatomi Casino',
-  'Seminole Gaming',
-  'Station Casinos',
-  'Wynn Resorts',
+  'Ballys Colombo',
+  'BCLC',
+  'CoD Manila',
+  'CoD Sri Lanka',
+  'Crown MEL',
+  'Crown SYD',
+  'Galaxy Macau',
+  'Genting',
+  'Graton',
+  'Hoiana',
+  'Internal',
+  'Landing',
+  'LaVie',
+  'Loto Quebec',
+  'Melco',
+  'MGM',
+  'Midori',
+  'Mohegan Inspire',
+  'MPU',
+  'Nagaworld',
+  'Newport World',
+  'Resorts World LV',
+  'Resorts World NY',
+  'RWS',
+  'SJM',
+  'Starworld',
+  'Wynn Macau',
 ] as const
 
 export const verticalOptions = [
@@ -336,7 +370,12 @@ export const defaultArtifactSeed = [
 ]
 
 export function standardArtifactSeed(projectType: Project['project_type']) {
-  void projectType
+  if (projectType === 'change_request_discovery') {
+    return [
+      { artifact_type: 'change_request_summary', title: 'JPD description draft', content: 'Saved copy of the synthesized content published to the JPD description field.' },
+      ...defaultArtifactSeed,
+    ]
+  }
   return defaultArtifactSeed
 }
 

@@ -7,6 +7,29 @@ from typing import Any
 import httpx
 
 
+def _uses_scoped_atlassian_token(api_token: str) -> bool:
+    return api_token.strip().startswith("ATATT")
+
+
+async def _resolve_cloud_id(base_url: str) -> str:
+    tenant_info_url = f"{base_url.rstrip('/')}/_edge/tenant_info"
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(tenant_info_url, headers={"Accept": "application/json"})
+        response.raise_for_status()
+        payload = response.json()
+    cloud_id = str(payload.get("cloudId") or "").strip()
+    if not cloud_id:
+        raise ValueError("Atlassian cloud ID could not be resolved from the Confluence base URL.")
+    return cloud_id
+
+
+async def _confluence_api_base(base_url: str, cloud_id: str, api_token: str) -> str:
+    if not _uses_scoped_atlassian_token(api_token):
+        return base_url.rstrip("/")
+    resolved_cloud_id = cloud_id.strip() or await _resolve_cloud_id(base_url)
+    return f"https://api.atlassian.com/ex/confluence/{resolved_cloud_id}"
+
+
 def extract_confluence_page_id(page_url: str) -> str:
     value = page_url.strip()
     query_match = re.search(r"[?&]pageId=(\d+)", value)
@@ -193,6 +216,7 @@ def markdown_to_storage_html(content: str) -> str:
 async def publish_artifact_to_confluence(
     *,
     base_url: str,
+    cloud_id: str,
     email: str,
     api_token: str,
     artifact: dict[str, Any],
@@ -201,8 +225,10 @@ async def publish_artifact_to_confluence(
     page_id = extract_confluence_page_id(page_url)
     auth = (email, api_token)
     normalized_base = base_url.rstrip("/")
-    get_url = f"{normalized_base}/wiki/api/v2/pages/{page_id}"
-    put_url = f"{normalized_base}/wiki/api/v2/pages/{page_id}"
+    api_base = await _confluence_api_base(base_url, cloud_id, api_token)
+    api_prefix = f"{api_base}/wiki" if api_base.startswith("https://api.atlassian.com/") else api_base
+    get_url = f"{api_prefix}/api/v2/pages/{page_id}"
+    put_url = f"{api_prefix}/api/v2/pages/{page_id}"
 
     async with httpx.AsyncClient(timeout=30.0, auth=auth) as client:
         current_response = await client.get(get_url)
@@ -246,6 +272,7 @@ async def publish_artifact_to_confluence(
 async def create_artifact_page_in_confluence(
     *,
     base_url: str,
+    cloud_id: str,
     email: str,
     api_token: str,
     artifact: dict[str, Any],
@@ -255,11 +282,13 @@ async def create_artifact_page_in_confluence(
     target_type, target_id = extract_confluence_target(destination_url)
     auth = (email, api_token)
     normalized_base = base_url.rstrip("/")
+    api_base = await _confluence_api_base(base_url, cloud_id, api_token)
+    api_prefix = f"{api_base}/wiki" if api_base.startswith("https://api.atlassian.com/") else api_base
     storage_value = markdown_to_storage_html(artifact.get("content", "") or "")
 
     async with httpx.AsyncClient(timeout=30.0, auth=auth) as client:
         if target_type == "page":
-            target_response = await client.get(f"{normalized_base}/wiki/api/v2/pages/{target_id}")
+            target_response = await client.get(f"{api_prefix}/api/v2/pages/{target_id}")
             target_response.raise_for_status()
             target = target_response.json()
             create_payload = {
@@ -273,7 +302,7 @@ async def create_artifact_page_in_confluence(
                 },
             }
         else:
-            folder_response = await client.get(f"{normalized_base}/wiki/api/v2/folders/{target_id}")
+            folder_response = await client.get(f"{api_prefix}/api/v2/folders/{target_id}")
             folder_response.raise_for_status()
             folder = folder_response.json()
             create_payload = {
@@ -287,7 +316,7 @@ async def create_artifact_page_in_confluence(
             }
 
         create_response = await client.post(
-            f"{normalized_base}/wiki/api/v2/pages",
+            f"{api_prefix}/api/v2/pages",
             headers={"Accept": "application/json", "Content-Type": "application/json"},
             json=create_payload,
         )
@@ -296,7 +325,7 @@ async def create_artifact_page_in_confluence(
 
         if target_type == "folder":
             move_response = await client.put(
-                f"{normalized_base}/wiki/rest/api/content/{created['id']}/move/append/{target_id}",
+                f"{api_prefix}/rest/api/content/{created['id']}/move/append/{target_id}",
                 headers={"Accept": "application/json"},
             )
             move_response.raise_for_status()

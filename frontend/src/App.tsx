@@ -1,6 +1,6 @@
 import SearchIcon from '@mui/icons-material/Search'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, AppBar, Box, Button, Card, CardContent, Chip, FormControl, InputAdornment, InputLabel, MenuItem, Select, Snackbar, Stack, Tab, Tabs, TextField, Toolbar, Typography } from '@mui/material'
+import { Alert, Box, Button, Card, CardContent, Chip, FormControl, InputAdornment, InputLabel, MenuItem, Select, Snackbar, Stack, Tab, Tabs, TextField, Typography } from '@mui/material'
 import { ThemeProvider, createTheme } from '@mui/material/styles'
 
 import './App.css'
@@ -23,6 +23,9 @@ import {
   fetchWorkspace,
   generateDecomposition,
   generateTestingPackage,
+  importJiraIssueDocuments,
+  importWebsiteDocument,
+  appendSessionMessage,
   publishJpd,
   publishArtifactToConfluence,
   queryProjectContext,
@@ -33,14 +36,18 @@ import {
   saveSession,
   saveSme,
   saveArtifactReviewFeedback,
+  sendWhatsAppInvite,
   testOpenAiKey,
   testTwilioConnection,
   uploadProjectDocument,
+  updateSessionMessage,
   validateJpd,
   continueSessionInterview,
+  refreshJiraIssueDocument,
 } from './api'
 import { ProjectSetupPanel } from './components/ProjectSetupPanel'
 import { SettingsDrawer } from './components/SettingsDrawer'
+import { Header } from './components/Header'
 import { WorkspacePanel } from './components/WorkspacePanel'
 import {
   customerOrganizationOptions,
@@ -63,8 +70,16 @@ import {
 const OPENAI_STORAGE_KEY = 'expert-agent-openai-api-key'
 const TWILIO_SID_STORAGE_KEY = 'expert-agent-twilio-account-sid'
 const TWILIO_TOKEN_STORAGE_KEY = 'expert-agent-twilio-auth-token'
+const OPERATOR_STORAGE_KEY = 'expert-agent-operator-name'
 const OTHER_ORGANIZATION_VALUE = '__other__'
 const OTHER_VERTICAL_VALUE = '__other__'
+
+function compactPlanLabel(value: string) {
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  const match = trimmed.match(/\b([A-Z][A-Z0-9]+-\d+)\b/)
+  return match?.[1] ?? trimmed
+}
 
 function formatPhoneInput(country: string, value: string) {
   const digits = value.replace(/\D/g, '')
@@ -99,22 +114,6 @@ function normalizeProject(project: Project): Project {
   }
 }
 
-function WdtsMark() {
-  return (
-    <Box sx={{ width: 54, height: 54, display: 'grid', placeItems: 'center' }}>
-      <svg viewBox="0 0 120 120" width="48" height="48" aria-hidden="true">
-        <path d="M20 61c0-18 17-29 40-54 23 25 40 36 40 54 0 18-13 30-29 30-6 0-11-2-13-5 0 0 1 9 8 18H54c7-9 8-18 8-18-2 3-7 5-13 5-16 0-29-12-29-30Z" fill="none" stroke="#1f1f1f" strokeWidth="6" strokeLinejoin="round" />
-        <path d="M60 34 74 48 60 62 46 48Z" fill="#A32136" />
-        <circle cx="56" cy="49" r="4.2" fill="#111" />
-        <circle cx="64" cy="49" r="4.2" fill="#111" />
-        <circle cx="60" cy="43" r="4.2" fill="#111" />
-        <rect x="58.8" y="51.8" width="2.4" height="8.2" fill="#111" />
-        <path d="M60 61c-2 0-3.8 1.2-4.5 3.1h9C63.8 62.2 62 61 60 61Z" fill="#111" />
-      </svg>
-    </Box>
-  )
-}
-
 const theme = createTheme({
   palette: {
     primary: { main: '#A32136' },
@@ -125,9 +124,11 @@ const theme = createTheme({
 })
 
 export default function App() {
+  const workspaceLoadRequestRef = useRef(0)
   const [, setHealth] = useState('checking')
   const [, setRoleCount] = useState(0)
   const [projects, setProjects] = useState<Project[]>([])
+  const [showProjectDirectory, setShowProjectDirectory] = useState(true)
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
   const [workspace, setWorkspace] = useState<WorkspaceResponse | null>(null)
   const [selectedSmeId, setSelectedSmeId] = useState<number | null>(null)
@@ -145,6 +146,7 @@ export default function App() {
   const [generatingTestingPackage, setGeneratingTestingPackage] = useState(false)
   const [validatingJpd, setValidatingJpd] = useState(false)
   const [publishingJpd, setPublishingJpd] = useState(false)
+  const [lastPublishedJpdUrl, setLastPublishedJpdUrl] = useState('')
   const [serverOpenAiAvailable, setServerOpenAiAvailable] = useState(false)
   const [artifactReviewRubric, setArtifactReviewRubric] = useState<RubricPayload | null>(null)
   const [artifactReviewFeedback, setArtifactReviewFeedback] = useState<Record<number, ArtifactReviewFeedback | null>>({})
@@ -168,6 +170,7 @@ export default function App() {
   const [openAiKey, setOpenAiKey] = useState('')
   const [twilioSid, setTwilioSid] = useState('')
   const [twilioToken, setTwilioToken] = useState('')
+  const [operatorName, setOperatorName] = useState('')
   const [projectName, setProjectName] = useState(defaultProjectSeed.name)
   const [projectType, setProjectType] = useState<Project['project_type']>(defaultProjectSeed.project_type)
   const [projectDescription, setProjectDescription] = useState(defaultProjectSeed.description)
@@ -203,11 +206,17 @@ export default function App() {
   const [sourceType, setSourceType] = useState('notes')
   const [sourceContent, setSourceContent] = useState('')
   const [sourceReferenceLink, setSourceReferenceLink] = useState('')
+  const [jiraIssueImportText, setJiraIssueImportText] = useState('')
+  const [showJiraImportForm, setShowJiraImportForm] = useState(false)
+  const [importingJiraIssues, setImportingJiraIssues] = useState(false)
+  const [refreshingJiraDocumentId, setRefreshingJiraDocumentId] = useState<number | null>(null)
   const [pendingSourceFile, setPendingSourceFile] = useState<File | null>(null)
   const [selectedSourceId, setSelectedSourceId] = useState<number | null>(null)
   const [editingSmeId, setEditingSmeId] = useState<number | null>(null)
   const [creatingSession, setCreatingSession] = useState(false)
   const [interviewingSession, setInterviewingSession] = useState(false)
+  const [updatingSessionStatus, setUpdatingSessionStatus] = useState(false)
+  const [sendingWhatsAppInvite, setSendingWhatsAppInvite] = useState(false)
   const [editingSessionId, setEditingSessionId] = useState<number | null>(null)
   const [newSessionTitle, setNewSessionTitle] = useState('')
   const [newSessionMode, setNewSessionMode] = useState('async')
@@ -216,6 +225,11 @@ export default function App() {
   const [newSessionTopic, setNewSessionTopic] = useState('')
   const [newSessionTimestamp, setNewSessionTimestamp] = useState(new Date().toISOString().slice(0, 16))
   const [interviewMessage, setInterviewMessage] = useState('')
+  const [facilitatedQuestion, setFacilitatedQuestion] = useState('')
+  const [editingSessionMessageId, setEditingSessionMessageId] = useState<number | null>(null)
+  const [editingSessionMessageContent, setEditingSessionMessageContent] = useState('')
+  const [savingSessionMessage, setSavingSessionMessage] = useState(false)
+  const [previewArtifactId, setPreviewArtifactId] = useState<number | null>(null)
   const [recordingSupported, setRecordingSupported] = useState(false)
   const [isRecordingTranscript, setIsRecordingTranscript] = useState(false)
   const [editingSourceId, setEditingSourceId] = useState<number | null>(null)
@@ -237,6 +251,8 @@ export default function App() {
     state: 'red',
     text: 'Not configured',
   })
+  const projectDirectoryHref =
+    typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}#projects` : '#projects'
 
   const metrics = useMemo(
     () => [
@@ -258,6 +274,11 @@ export default function App() {
     setSelectedSessionId(null)
     setSelectedSessionDetail(null)
     setSelectedSourceId(null)
+    setInterviewMessage('')
+    setFacilitatedQuestion('')
+    setEditingSessionMessageId(null)
+    setEditingSessionMessageContent('')
+    setPreviewArtifactId(null)
     setProjectName(emptyProjectSeed.name)
     setProjectType(emptyProjectSeed.project_type)
     setProjectDescription(emptyProjectSeed.description)
@@ -290,6 +311,7 @@ export default function App() {
     setShowSmeForm(false)
     setShowSessionForm(false)
     setShowSourceForm(false)
+    setShowJiraImportForm(false)
     setEditingSmeId(null)
     setEditingSessionId(null)
     setEditingSourceId(null)
@@ -332,14 +354,18 @@ export default function App() {
   }, [twilioSid, twilioToken])
 
   const loadWorkspace = useCallback(async (projectId: number) => {
+    const requestId = workspaceLoadRequestRef.current + 1
+    workspaceLoadRequestRef.current = requestId
     setLoadingWorkspace(true)
     try {
       const initialPayload = await fetchWorkspace(projectId)
+      if (workspaceLoadRequestRef.current !== requestId) return
       const normalizedInitialPayload = {
         ...initialPayload,
         project: normalizeProject(initialPayload.project),
       }
       const payload = await ensureStandardArtifacts(normalizedInitialPayload.project, normalizedInitialPayload)
+      if (workspaceLoadRequestRef.current !== requestId) return
       const normalizedProject = normalizeProject(payload.project)
       const feedbackEntries = await Promise.all(
         payload.artifacts.map(async (artifact) => {
@@ -347,7 +373,9 @@ export default function App() {
           return [artifact.id, review.feedback] as const
         }),
       )
+      if (workspaceLoadRequestRef.current !== requestId) return
       setWorkspace({ ...payload, project: normalizedProject })
+      setShowProjectDirectory(false)
       setArtifactReviewFeedback(Object.fromEntries(feedbackEntries))
       setContextResults([])
       setSelectedProjectId(normalizedProject.id)
@@ -372,6 +400,11 @@ export default function App() {
       setEditingSmeId(null)
       setEditingSessionId(null)
       setEditingSourceId(null)
+      setInterviewMessage('')
+      setFacilitatedQuestion('')
+      setEditingSessionMessageId(null)
+      setEditingSessionMessageContent('')
+      setPreviewArtifactId(null)
       setSelectedSmeId(payload.smes[0]?.id ?? null)
       setSelectedSourceId(payload.documents[0]?.id ?? null)
       const firstSession = payload.sessions[0]
@@ -379,22 +412,29 @@ export default function App() {
         setSelectedSessionId(firstSession.id)
         setLoadingSessionDetail(true)
         try {
-          setSelectedSessionDetail(await fetchSessionDetail(firstSession.id))
+          const firstSessionDetail = await fetchSessionDetail(firstSession.id)
+          if (workspaceLoadRequestRef.current !== requestId) return
+          setSelectedSessionDetail(firstSessionDetail)
         } finally {
-          setLoadingSessionDetail(false)
+          if (workspaceLoadRequestRef.current === requestId) {
+            setLoadingSessionDetail(false)
+          }
         }
       } else {
         setSelectedSessionId(null)
         setSelectedSessionDetail(null)
       }
     } finally {
-      setLoadingWorkspace(false)
+      if (workspaceLoadRequestRef.current === requestId) {
+        setLoadingWorkspace(false)
+      }
     }
   }, [])
 
   const rehydrateFromBackend = useCallback(async () => {
     const workspaceData = await ensureWorkspace()
     setProjects(workspaceData.projects.map(normalizeProject))
+    setShowProjectDirectory(true)
     setWorkspace(null)
     setSelectedProjectId(null)
     setSelectedSmeId(null)
@@ -424,6 +464,7 @@ export default function App() {
         setServerOpenAiAvailable(Boolean(configData.runtime.server_credentials.openai))
         setArtifactReviewRubric(configData.artifact_review_rubric)
         setProjects(workspaceData.projects.map(normalizeProject))
+        setShowProjectDirectory(true)
         setWorkspace(null)
         setSelectedProjectId(null)
         setSelectedSmeId(null)
@@ -448,11 +489,16 @@ export default function App() {
     setOpenAiKey(localStorage.getItem(OPENAI_STORAGE_KEY) ?? '')
     setTwilioSid(localStorage.getItem(TWILIO_SID_STORAGE_KEY) ?? '')
     setTwilioToken(localStorage.getItem(TWILIO_TOKEN_STORAGE_KEY) ?? '')
+    setOperatorName(localStorage.getItem(OPERATOR_STORAGE_KEY) ?? '')
     void initialize()
   }, [loadWorkspace, resetToEmptyProjectState])
 
   async function handleSelectSession(sessionId: number) {
     setSelectedSessionId(sessionId)
+    setInterviewMessage('')
+    setFacilitatedQuestion('')
+    setEditingSessionMessageId(null)
+    setEditingSessionMessageContent('')
     setLoadingSessionDetail(true)
     try {
       setSelectedSessionDetail(await fetchSessionDetail(sessionId))
@@ -460,6 +506,20 @@ export default function App() {
       setLoadingSessionDetail(false)
     }
   }
+
+  useEffect(() => {
+    if (activeNav !== 'sessions' || !selectedSessionDetail?.id || selectedSessionDetail.channel_type !== 'whatsapp') {
+      return
+    }
+    const interval = window.setInterval(() => {
+      void fetchSessionDetail(selectedSessionDetail.id)
+        .then((detail) => {
+          setSelectedSessionDetail((current) => (current?.id === detail.id ? detail : current))
+        })
+        .catch(() => undefined)
+    }, 5000)
+    return () => window.clearInterval(interval)
+  }, [activeNav, selectedSessionDetail?.id, selectedSessionDetail?.channel_type])
 
   function saveOpenAi() {
     if (openAiKey.trim()) {
@@ -480,6 +540,14 @@ export default function App() {
       localStorage.removeItem(TWILIO_SID_STORAGE_KEY)
       localStorage.removeItem(TWILIO_TOKEN_STORAGE_KEY)
       setTwilioStatus({ state: 'red', text: 'Not configured' })
+    }
+  }
+
+  function saveOperator() {
+    if (operatorName.trim()) {
+      localStorage.setItem(OPERATOR_STORAGE_KEY, operatorName.trim())
+    } else {
+      localStorage.removeItem(OPERATOR_STORAGE_KEY)
     }
   }
 
@@ -527,10 +595,7 @@ export default function App() {
         target_issue_id: projectType === 'change_request_discovery' ? projectPlanId : targetIssueId,
         default_agent: 'Expert Agent',
         platform_context: platformContext,
-        organizations: [
-          ...projectOrganizations.filter((item) => item !== 'Other'),
-          ...projectOrganizationOther.split(',').map((item) => item.trim()).filter(Boolean),
-        ],
+        organizations: projectOrganizations,
         verticals: projectVerticals.slice(0, 1),
       })
       if (shouldBootstrapArtifacts) {
@@ -556,6 +621,7 @@ export default function App() {
 
   function handleStartNewProject() {
     setActiveNav('overview')
+    setShowProjectDirectory(false)
     setIsCreatingProject(true)
     setProjectEditMode(false)
     setShowSmeForm(false)
@@ -570,6 +636,11 @@ export default function App() {
     setSelectedSessionId(null)
     setSelectedSessionDetail(null)
     setSelectedSourceId(null)
+    setInterviewMessage('')
+    setFacilitatedQuestion('')
+    setEditingSessionMessageId(null)
+    setEditingSessionMessageContent('')
+    setPreviewArtifactId(null)
     setArtifactReviewFeedback({})
     setContextResults([])
     setSelectedSourceId(null)
@@ -675,9 +746,7 @@ export default function App() {
 
   function handleChangeProjectOrganizations(value: string[]) {
     setProjectOrganizations(value)
-    if (!value.includes('Other')) {
-      setProjectOrganizationOther('')
-    }
+    setProjectOrganizationOther('')
   }
 
   function handleChangeSmeWhatsappPhone(value: string) {
@@ -746,8 +815,15 @@ export default function App() {
           ? [sourceReferenceLink.trim() ? `Confluence page: ${sourceReferenceLink.trim()}` : '', sourceContent.trim()]
               .filter(Boolean)
               .join('\n\n')
+          : sourceType === 'video_link'
+            ? [sourceReferenceLink.trim() ? `Video link: ${sourceReferenceLink.trim()}` : '', sourceContent.trim()]
+                .filter(Boolean)
+                .join('\n\n')
           : sourceContent.trim()
-      const document = pendingSourceFile
+      const document =
+        sourceType === 'website' && !pendingSourceFile
+          ? await importWebsiteDocument(projectId, sourceReferenceLink.trim(), editingSourceId ?? undefined, sourceContent.trim())
+          : pendingSourceFile
         ? await uploadProjectDocument(projectId, {
             document_id: editingSourceId ?? undefined,
             title: sourceTitle,
@@ -760,12 +836,15 @@ export default function App() {
             title: sourceTitle,
             source_type: sourceType,
             content,
+            reference_link: sourceReferenceLink.trim(),
           })
       await loadWorkspace(projectId)
       setSourceTitle('')
       setSourceType('notes')
       setSourceContent('')
       setSourceReferenceLink('')
+      setJiraIssueImportText('')
+      setShowJiraImportForm(false)
       setPendingSourceFile(null)
       setSelectedSourceId(document.id)
       setShowSourceForm(false)
@@ -773,6 +852,57 @@ export default function App() {
       setActiveNav('sources')
     } finally {
       setSavingSourceMaterial(false)
+    }
+  }
+
+  async function handleImportJiraIssues() {
+    const projectId = selectedProjectId ?? workspace?.project.id
+    if (!projectId) return
+    const issueValues = jiraIssueImportText
+      .split(/[\n,]+/)
+      .map((value) => value.trim())
+      .filter(Boolean)
+    if (issueValues.length === 0) return
+    setImportingJiraIssues(true)
+    try {
+      const documents = await importJiraIssueDocuments(projectId, issueValues)
+      await loadWorkspace(projectId)
+      setSelectedSourceId(documents[0]?.id ?? null)
+      setJiraIssueImportText('')
+      setShowJiraImportForm(false)
+      setFlashMessage({
+        severity: 'success',
+        text: `Imported ${documents.length} Jira issue${documents.length === 1 ? '' : 's'} into Source Materials.`,
+      })
+    } catch (error) {
+      setFlashMessage({
+        severity: 'error',
+        text: error instanceof Error ? error.message : 'Jira import failed.',
+      })
+    } finally {
+      setImportingJiraIssues(false)
+    }
+  }
+
+  async function handleRefreshSelectedJiraSource() {
+    const projectId = selectedProjectId ?? workspace?.project.id
+    if (!projectId || !selectedSourceId) return
+    setRefreshingJiraDocumentId(selectedSourceId)
+    try {
+      const document = await refreshJiraIssueDocument(selectedSourceId)
+      await loadWorkspace(projectId)
+      setSelectedSourceId(document.id)
+      setFlashMessage({
+        severity: 'success',
+        text: `Refreshed ${document.title} from Jira.`,
+      })
+    } catch (error) {
+      setFlashMessage({
+        severity: 'error',
+        text: error instanceof Error ? error.message : 'Jira refresh failed.',
+      })
+    } finally {
+      setRefreshingJiraDocumentId(null)
     }
   }
 
@@ -802,12 +932,21 @@ export default function App() {
     setCreatingSession(true)
     try {
       const selectedSme = workspace?.smes.find((item) => item.id === newSessionSmeId)
+      const existingChannelType =
+        editingSessionId && selectedSessionDetail?.id === editingSessionId
+          ? selectedSessionDetail.channel_type ?? 'web'
+          : 'web'
+      const existingChannelKey =
+        editingSessionId && selectedSessionDetail?.id === editingSessionId
+          ? selectedSessionDetail.channel_key ?? ''
+          : ''
       const session = await saveSession({
         project_id: projectId,
         title: newSessionTitle.trim(),
         session_timestamp: newSessionTimestamp,
         interaction_mode: newSessionMode,
-        channel_type: 'web',
+        channel_type: existingChannelType,
+        channel_key: existingChannelKey,
         status: 'in_progress',
         summary: newSessionSummary.trim(),
         participant_name: selectedSme?.name ?? '',
@@ -837,8 +976,34 @@ export default function App() {
     if (!selectedSessionId) return
     setInterviewingSession(true)
     try {
+      if (selectedSessionDetail?.status === 'paused') {
+        const resumed = await saveSession({
+          project_id: selectedSessionDetail.project_id,
+          title: selectedSessionDetail.title,
+          session_timestamp: selectedSessionDetail.session_timestamp ?? '',
+          interaction_mode: selectedSessionDetail.interaction_mode,
+          channel_type: selectedSessionDetail.channel_type ?? 'web',
+          channel_key: selectedSessionDetail.channel_key ?? '',
+          status: 'in_progress',
+          summary: selectedSessionDetail.summary ?? '',
+          participant_name: selectedSessionDetail.participant_name ?? '',
+          participant_role: selectedSessionDetail.participant_role ?? 'product',
+          topic: selectedSessionDetail.topic ?? '',
+          supporting_context: selectedSessionDetail.supporting_context ?? '',
+          session_id: selectedSessionDetail.id,
+          sme_profile_id: selectedSessionDetail.sme_profile_id ?? null,
+        })
+        setSelectedSessionDetail(resumed)
+      }
       const detail = await continueSessionInterview(selectedSessionId, { api_key: openAiKey.trim(), message: '' })
       setSelectedSessionDetail(detail)
+      setEditingSessionMessageId(null)
+      setEditingSessionMessageContent('')
+    } catch (error) {
+      setFlashMessage({
+        severity: 'error',
+        text: error instanceof Error ? error.message : 'Interview could not be started.',
+      })
     } finally {
       setInterviewingSession(false)
     }
@@ -848,18 +1013,198 @@ export default function App() {
     if (!selectedSessionId || !interviewMessage.trim()) return
     setInterviewingSession(true)
     try {
+      if (selectedSessionDetail?.status === 'paused') {
+        const resumed = await saveSession({
+          project_id: selectedSessionDetail.project_id,
+          title: selectedSessionDetail.title,
+          session_timestamp: selectedSessionDetail.session_timestamp ?? '',
+          interaction_mode: selectedSessionDetail.interaction_mode,
+          channel_type: selectedSessionDetail.channel_type ?? 'web',
+          channel_key: selectedSessionDetail.channel_key ?? '',
+          status: 'in_progress',
+          summary: selectedSessionDetail.summary ?? '',
+          participant_name: selectedSessionDetail.participant_name ?? '',
+          participant_role: selectedSessionDetail.participant_role ?? 'product',
+          topic: selectedSessionDetail.topic ?? '',
+          supporting_context: selectedSessionDetail.supporting_context ?? '',
+          session_id: selectedSessionDetail.id,
+          sme_profile_id: selectedSessionDetail.sme_profile_id ?? null,
+        })
+        setSelectedSessionDetail(resumed)
+      }
       const detail = await continueSessionInterview(selectedSessionId, {
         api_key: openAiKey.trim(),
         message: interviewMessage.trim(),
       })
       setSelectedSessionDetail(detail)
       setInterviewMessage('')
+      setEditingSessionMessageId(null)
+      setEditingSessionMessageContent('')
+    } catch (error) {
+      setFlashMessage({
+        severity: 'error',
+        text: error instanceof Error ? error.message : 'SME response could not be submitted.',
+      })
     } finally {
       setInterviewingSession(false)
     }
   }
 
+  async function handleSkipInterviewQuestion() {
+    if (!selectedSessionId) return
+    setInterviewingSession(true)
+    try {
+      if (selectedSessionDetail?.status === 'paused') {
+        const resumed = await saveSession({
+          project_id: selectedSessionDetail.project_id,
+          title: selectedSessionDetail.title,
+          session_timestamp: selectedSessionDetail.session_timestamp ?? '',
+          interaction_mode: selectedSessionDetail.interaction_mode,
+          channel_type: selectedSessionDetail.channel_type ?? 'web',
+          channel_key: selectedSessionDetail.channel_key ?? '',
+          status: 'in_progress',
+          summary: selectedSessionDetail.summary ?? '',
+          participant_name: selectedSessionDetail.participant_name ?? '',
+          participant_role: selectedSessionDetail.participant_role ?? 'product',
+          topic: selectedSessionDetail.topic ?? '',
+          supporting_context: selectedSessionDetail.supporting_context ?? '',
+          session_id: selectedSessionDetail.id,
+          sme_profile_id: selectedSessionDetail.sme_profile_id ?? null,
+        })
+        setSelectedSessionDetail(resumed)
+      }
+      const detail = await continueSessionInterview(selectedSessionId, {
+        api_key: openAiKey.trim(),
+        control_prompt:
+          'The previous question was skipped as redundant or low priority. Ask one different, higher-value next question only. Do not recap prior answers.',
+      })
+      setSelectedSessionDetail(detail)
+      setEditingSessionMessageId(null)
+      setEditingSessionMessageContent('')
+    } catch (error) {
+      setFlashMessage({
+        severity: 'error',
+        text: error instanceof Error ? error.message : 'Question could not be skipped.',
+      })
+    } finally {
+      setInterviewingSession(false)
+    }
+  }
+
+  async function handleInsertFacilitatedQuestion() {
+    if (!selectedSessionId || !facilitatedQuestion.trim()) return
+    setSavingSessionMessage(true)
+    try {
+      if (selectedSessionDetail?.status === 'paused') {
+        const resumed = await saveSession({
+          project_id: selectedSessionDetail.project_id,
+          title: selectedSessionDetail.title,
+          session_timestamp: selectedSessionDetail.session_timestamp ?? '',
+          interaction_mode: selectedSessionDetail.interaction_mode,
+          channel_type: selectedSessionDetail.channel_type ?? 'web',
+          channel_key: selectedSessionDetail.channel_key ?? '',
+          status: 'in_progress',
+          summary: selectedSessionDetail.summary ?? '',
+          participant_name: selectedSessionDetail.participant_name ?? '',
+          participant_role: selectedSessionDetail.participant_role ?? 'product',
+          topic: selectedSessionDetail.topic ?? '',
+          supporting_context: selectedSessionDetail.supporting_context ?? '',
+          session_id: selectedSessionDetail.id,
+          sme_profile_id: selectedSessionDetail.sme_profile_id ?? null,
+        })
+        setSelectedSessionDetail(resumed)
+      }
+      const detail = await appendSessionMessage(selectedSessionId, {
+        role: 'assistant',
+        content: facilitatedQuestion.trim(),
+      })
+      setSelectedSessionDetail(detail)
+      setFacilitatedQuestion('')
+    } catch (error) {
+      setFlashMessage({
+        severity: 'error',
+        text: error instanceof Error ? error.message : 'Question could not be inserted.',
+      })
+    } finally {
+      setSavingSessionMessage(false)
+    }
+  }
+
+  function handleBeginEditSessionMessage(messageId: number, content: string) {
+    setEditingSessionMessageId(messageId)
+    setEditingSessionMessageContent(content)
+  }
+
+  async function handleSaveSessionMessageEdit() {
+    if (!editingSessionMessageId || !editingSessionMessageContent.trim()) return
+    setSavingSessionMessage(true)
+    try {
+      const detail = await updateSessionMessage(editingSessionMessageId, editingSessionMessageContent.trim())
+      setSelectedSessionDetail(detail)
+      setEditingSessionMessageId(null)
+      setEditingSessionMessageContent('')
+    } catch (error) {
+      setFlashMessage({
+        severity: 'error',
+        text: error instanceof Error ? error.message : 'Answer could not be saved.',
+      })
+    } finally {
+      setSavingSessionMessage(false)
+    }
+  }
+
+  async function handleSetSessionStatus(nextStatus: string) {
+    if (!workspace || !selectedSessionDetail) return
+    setUpdatingSessionStatus(true)
+    try {
+      const updated = await saveSession({
+        project_id: workspace.project.id,
+        title: selectedSessionDetail.title,
+        session_timestamp: selectedSessionDetail.session_timestamp ?? '',
+        interaction_mode: selectedSessionDetail.interaction_mode,
+        channel_type: selectedSessionDetail.channel_type ?? 'web',
+        channel_key: selectedSessionDetail.channel_key ?? '',
+        status: nextStatus,
+        summary: selectedSessionDetail.summary ?? '',
+        participant_name: selectedSessionDetail.participant_name ?? '',
+        participant_role: selectedSessionDetail.participant_role ?? 'product',
+        topic: selectedSessionDetail.topic ?? '',
+        supporting_context: selectedSessionDetail.supporting_context ?? '',
+        session_id: selectedSessionDetail.id,
+        sme_profile_id: selectedSessionDetail.sme_profile_id ?? null,
+      })
+      setSelectedSessionDetail(updated)
+      await loadWorkspace(workspace.project.id)
+    } finally {
+      setUpdatingSessionStatus(false)
+    }
+  }
+
+  async function handleSendWhatsAppInvite() {
+    if (!selectedSessionId) return
+    setSendingWhatsAppInvite(true)
+    try {
+      const appBaseUrl = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : ''
+      const payload = await sendWhatsAppInvite(selectedSessionId, { app_base_url: appBaseUrl })
+      setSelectedSessionDetail(payload.session)
+      setFlashMessage({
+        severity: 'success',
+        text: `WhatsApp invite sent to ${payload.invite.to}.`,
+      })
+    } catch (error) {
+      setFlashMessage({
+        severity: 'error',
+        text: error instanceof Error ? error.message : 'WhatsApp invite failed.',
+      })
+    } finally {
+      setSendingWhatsAppInvite(false)
+    }
+  }
+
   function handleCloseProject() {
+    workspaceLoadRequestRef.current += 1
+    setShowProjectDirectory(true)
+    setActiveNav('overview')
     setWorkspace(null)
     setSelectedProjectId(null)
     setSelectedSmeId(null)
@@ -875,15 +1220,30 @@ export default function App() {
     setEditingSmeId(null)
     setEditingSessionId(null)
     setEditingSourceId(null)
+    setDrawerOpen(false)
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+      window.setTimeout(() => {
+        const rootUrl = `${window.location.origin}${window.location.pathname}`
+        if (window.location.href !== rootUrl) {
+          window.location.assign(rootUrl)
+          return
+        }
+        window.location.reload()
+      }, 0)
+    }
   }
 
   function handleOpenProject(projectId: number) {
+    workspaceLoadRequestRef.current += 1
     setActiveNav('overview')
+    setShowProjectDirectory(false)
     setIsCreatingProject(false)
     setProjectEditMode(false)
     setShowSmeForm(false)
     setShowSessionForm(false)
     setShowSourceForm(false)
+    setShowJiraImportForm(false)
     void loadWorkspace(projectId)
   }
 
@@ -970,6 +1330,7 @@ export default function App() {
 
   function handleBeginNewSource() {
     setShowSourceForm(true)
+    setShowJiraImportForm(false)
     setEditingSourceId(null)
     setSourceTitle('')
     setSourceType('notes')
@@ -982,11 +1343,12 @@ export default function App() {
     const selected = workspace?.documents.find((item) => item.id === selectedSourceId)
     if (!selected) return
     setShowSourceForm(true)
+    setShowJiraImportForm(false)
     setEditingSourceId(selected.id)
     setSourceTitle(selected.title ?? '')
     setSourceType(selected.source_type ?? 'notes')
     setSourceContent(selected.content ?? '')
-    setSourceReferenceLink('')
+    setSourceReferenceLink(selected.reference_link ?? '')
     setPendingSourceFile(null)
   }
 
@@ -1006,10 +1368,7 @@ export default function App() {
       return Boolean(projectName.trim())
     }
     if (!workspace) return false
-    const normalizedOrganizations = [
-      ...projectOrganizations.filter((item) => item !== 'Other'),
-      ...projectOrganizationOther.split(',').map((item) => item.trim()).filter(Boolean),
-    ].sort()
+    const normalizedOrganizations = [...projectOrganizations].sort()
     const currentOrganizations = [...(workspace.project.organizations ?? [])].sort()
     const currentCollaborators = [...(workspace.project.collaborators ?? [])].join(', ')
     return (
@@ -1040,7 +1399,6 @@ export default function App() {
     targetIssueId,
     platformContext,
     projectOrganizations,
-    projectOrganizationOther,
     projectVerticals,
   ])
 
@@ -1215,6 +1573,7 @@ export default function App() {
     setPublishingJpd(true)
     try {
       const response = await publishJpd(workspace.project.id)
+      setLastPublishedJpdUrl(response.issue_url ?? '')
       await loadWorkspace(workspace.project.id)
       setFlashMessage({
         severity: 'success',
@@ -1279,6 +1638,7 @@ export default function App() {
         openAiKey={openAiKey}
         twilioSid={twilioSid}
         twilioToken={twilioToken}
+        operatorName={operatorName}
         openAiStatus={openAiStatus}
         twilioStatus={twilioStatus}
         serverOpenAiAvailable={serverOpenAiAvailable}
@@ -1298,6 +1658,7 @@ export default function App() {
         onChangeOpenAiKey={setOpenAiKey}
         onChangeTwilioSid={setTwilioSid}
         onChangeTwilioToken={setTwilioToken}
+        onChangeOperatorName={setOperatorName}
         onSelectProject={(projectId) => void loadWorkspace(projectId)}
         onChangeProjectName={setProjectName}
         onChangeProjectType={(value) => setProjectType(value as Project['project_type'])}
@@ -1313,51 +1674,61 @@ export default function App() {
         onTestOpenAi={() => void handleTestOpenAi()}
         onSaveTwilio={saveTwilio}
         onTestTwilio={() => void handleTestTwilio()}
+        onSaveOperator={saveOperator}
         onSaveProject={() => void handleSaveProject()}
       />
 
-      <Box className="app-shell-accent" />
-      <AppBar position="sticky" color="inherit" elevation={0} className="app-shell-header">
-        <Toolbar className="app-shell-toolbar">
-          <Stack direction="row" spacing={1.5} alignItems="center">
-            <WdtsMark />
-            <Box>
-              <Typography variant="h5" component="div" sx={{ color: '#1f1f1f', fontWeight: 800, lineHeight: 1.05 }}>
-                Expert Agent
-              </Typography>
-              <Typography variant="body2" sx={{ color: '#6a6a6a', fontWeight: 600, letterSpacing: '0.02em' }}>
-                Discovery Workspace
-              </Typography>
-            </Box>
-          </Stack>
-          <Box sx={{ flex: 1 }} />
-          <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-            {workspace ? (
-              <Chip
-                size="small"
-                variant="outlined"
-                label={workspace.project.project_type === 'change_request_discovery' ? 'Change request' : 'Full discovery'}
-                sx={{ borderColor: '#d7d1cb', color: '#4a4a4a', bgcolor: '#fff' }}
-              />
-            ) : null}
-            {workspace?.project.verticals?.[0] ? (
-              <Chip
-                size="small"
-                label={workspace.project.verticals[0]}
-                variant="outlined"
-                sx={{
-                  backgroundColor: verticalToneMap[workspace.project.verticals[0]]?.background ?? '#f4f4f4',
-                  borderColor: verticalToneMap[workspace.project.verticals[0]]?.border ?? '#8d8d8d',
-                  color: verticalToneMap[workspace.project.verticals[0]]?.text ?? '#525252',
-                }}
-              />
-            ) : null}
-            <Typography variant="body2" className="app-shell-status">
-              Local dev
-            </Typography>
-          </Stack>
-        </Toolbar>
-      </AppBar>
+      <Header />
+      <Box
+        sx={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 1090,
+          backgroundColor: '#ffffff',
+          borderBottom: '1px solid #d7d1cb',
+          px: { xs: 2, md: 3 },
+          py: 1.25,
+        }}
+      >
+        <Stack direction="row" spacing={1} alignItems="center" justifyContent="flex-end" useFlexGap flexWrap="wrap">
+          {!showProjectDirectory && !isCreatingProject ? (
+            <Button
+              component="a"
+              href={projectDirectoryHref}
+              variant="outlined"
+              onClick={(event) => {
+                event.preventDefault()
+                handleCloseProject()
+              }}
+            >
+              Project directory
+            </Button>
+          ) : null}
+          {workspace ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={workspace.project.project_type === 'change_request_discovery' ? 'Change request' : 'Full discovery'}
+              sx={{ borderColor: '#d7d1cb', color: '#4a4a4a', bgcolor: '#fff' }}
+            />
+          ) : null}
+          {workspace?.project.verticals?.[0] ? (
+            <Chip
+              size="small"
+              label={workspace.project.verticals[0]}
+              variant="outlined"
+              sx={{
+                backgroundColor: verticalToneMap[workspace.project.verticals[0]]?.background ?? '#f4f4f4',
+                borderColor: verticalToneMap[workspace.project.verticals[0]]?.border ?? '#8d8d8d',
+                color: verticalToneMap[workspace.project.verticals[0]]?.text ?? '#525252',
+              }}
+            />
+          ) : null}
+          <Typography variant="body2" className="app-shell-status">
+            Local dev
+          </Typography>
+        </Stack>
+      </Box>
 
       <Snackbar
         open={Boolean(flashMessage)}
@@ -1372,7 +1743,7 @@ export default function App() {
 
       <Box className="workspace-shell">
         <main className="workspace-main workspace-main--full">
-          {!workspace && !isCreatingProject ? (
+          {showProjectDirectory && !isCreatingProject ? (
             <Box className="project-directory">
               <Box className="panel-heading">
                 <Box>
@@ -1468,7 +1839,7 @@ export default function App() {
                               ) : null}
                             </Box>
                             <Typography className="panel-note project-card__summary">{project.description || 'No summary added yet.'}</Typography>
-                            <Typography variant="body2">{[project.organizations.join(', '), project.plan_id].filter(Boolean).join(' · ') || 'No linked references'}</Typography>
+                            <Typography variant="body2">{[project.organizations.join(', '), compactPlanLabel(project.plan_id)].filter(Boolean).join(' · ') || 'No linked references'}</Typography>
                           </Stack>
                         </CardContent>
                       </Card>
@@ -1479,7 +1850,7 @@ export default function App() {
               </Stack>
             </Box>
           ) : null}
-          {workspace && !isCreatingProject ? (
+          {workspace && !isCreatingProject && !showProjectDirectory ? (
             <Box className="project-workspace">
               <Box className="panel-heading">
                 <Box>
@@ -1545,7 +1916,7 @@ export default function App() {
               onDeleteProject={() => void handleDeleteProject()}
             />
           ) : null}
-          {workspace && (activeNav !== 'overview' || !projectEditMode) ? (
+          {workspace && !showProjectDirectory && (activeNav !== 'overview' || !projectEditMode) ? (
             <WorkspacePanel
               activeNav={activeNav}
               workspace={workspace}
@@ -1567,16 +1938,22 @@ export default function App() {
               generatingTestingPackage={generatingTestingPackage}
               validatingJpd={validatingJpd}
               publishingJpd={publishingJpd}
+              lastPublishedJpdUrl={lastPublishedJpdUrl}
               artifactReviewRubric={artifactReviewRubric}
               artifactReviewFeedback={artifactReviewFeedback}
               sourceTitle={sourceTitle}
               sourceType={sourceType}
               sourceContent={sourceContent}
               sourceReferenceLink={sourceReferenceLink}
+              jiraIssueImportText={jiraIssueImportText}
               selectedSourceId={selectedSourceId}
               savingSourceMaterial={savingSourceMaterial}
+              importingJiraIssues={importingJiraIssues}
+              refreshingJiraDocumentId={refreshingJiraDocumentId}
               creatingSession={creatingSession}
               interviewingSession={interviewingSession}
+              updatingSessionStatus={updatingSessionStatus}
+              sendingWhatsAppInvite={sendingWhatsAppInvite}
               newSessionTitle={newSessionTitle}
               newSessionMode={newSessionMode}
               newSessionSmeId={newSessionSmeId}
@@ -1584,9 +1961,15 @@ export default function App() {
               newSessionTopic={newSessionTopic}
               newSessionTimestamp={newSessionTimestamp}
               interviewMessage={interviewMessage}
+              facilitatedQuestion={facilitatedQuestion}
+              editingSessionMessageId={editingSessionMessageId}
+              editingSessionMessageContent={editingSessionMessageContent}
+              savingSessionMessage={savingSessionMessage}
+              previewArtifactId={previewArtifactId}
               showSmeForm={showSmeForm}
               showSessionForm={showSessionForm}
               showSourceForm={showSourceForm}
+              showJiraImportForm={showJiraImportForm}
               editingSmeId={editingSmeId}
               editingSessionId={editingSessionId}
               editingSourceId={editingSourceId}
@@ -1630,6 +2013,7 @@ export default function App() {
               onDeleteSelectedSource={() => void handleDeleteSelectedSource()}
               onCancelSourceForm={() => {
                 setShowSourceForm(false)
+                setShowJiraImportForm(false)
                 setEditingSourceId(null)
                 setPendingSourceFile(null)
               }}
@@ -1641,8 +2025,22 @@ export default function App() {
               onChangeNewSessionTimestamp={setNewSessionTimestamp}
               onToggleTranscriptRecording={toggleTranscriptRecording}
               onChangeInterviewMessage={setInterviewMessage}
+              onChangeFacilitatedQuestion={setFacilitatedQuestion}
+              onBeginEditSessionMessage={handleBeginEditSessionMessage}
+              onChangeEditingSessionMessageContent={setEditingSessionMessageContent}
+              onCancelEditSessionMessage={() => {
+                setEditingSessionMessageId(null)
+                setEditingSessionMessageContent('')
+              }}
+              onSaveSessionMessageEdit={() => void handleSaveSessionMessageEdit()}
               onStartInterview={() => void handleStartInterview()}
               onSendInterviewMessage={() => void handleSendInterviewMessage()}
+              onSkipInterviewQuestion={() => void handleSkipInterviewQuestion()}
+              onInsertFacilitatedQuestion={() => void handleInsertFacilitatedQuestion()}
+              onPauseSession={() => void handleSetSessionStatus('paused')}
+              onResumeSession={() => void handleSetSessionStatus('in_progress')}
+              onSendWhatsAppInvite={() => void handleSendWhatsAppInvite()}
+              onReturnToProjectList={handleCloseProject}
               onChangeSmeName={setSmeName}
               onChangeSmePhoneCountry={handleChangeSmePhoneCountry}
               onChangeSmeWhatsappPhone={handleChangeSmeWhatsappPhone}
@@ -1659,6 +2057,7 @@ export default function App() {
               onSaveProjectSme={() => void handleSaveProjectSme()}
               onRefreshArtifact={(artifactId, targetUrl) => void handleRefreshArtifact(artifactId, targetUrl)}
               onPublishConfluenceArtifact={(artifactId, pageUrl) => void handlePublishConfluenceArtifact(artifactId, pageUrl)}
+              onPreviewArtifact={setPreviewArtifactId}
               onSaveArtifactTargetUrl={(artifactId, targetUrl) => void handleSaveArtifactTargetUrl(artifactId, targetUrl)}
               onDeleteArtifact={(artifactId) => void handleDeleteArtifact(artifactId)}
               onReviewArtifact={(artifactId, reviewStatus) => void handleReviewArtifact(artifactId, reviewStatus)}
@@ -1673,9 +2072,20 @@ export default function App() {
               onChangeSourceType={setSourceType}
               onChangeSourceContent={setSourceContent}
               onChangeSourceReferenceLink={setSourceReferenceLink}
+              onChangeJiraIssueImportText={setJiraIssueImportText}
               onSelectSource={setSelectedSourceId}
               onUploadSourceMaterial={(file) => void handleUploadSourceMaterial(file)}
               onSaveSourceMaterial={() => void handleSaveSourceMaterial()}
+              onToggleJiraImportForm={() => {
+                setShowJiraImportForm((current) => !current)
+                setShowSourceForm(false)
+              }}
+              onCancelJiraImport={() => {
+                setShowJiraImportForm(false)
+                setJiraIssueImportText('')
+              }}
+              onImportJiraIssues={() => void handleImportJiraIssues()}
+              onRefreshSelectedJiraSource={() => void handleRefreshSelectedJiraSource()}
             />
           ) : null}
         </main>

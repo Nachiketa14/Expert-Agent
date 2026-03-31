@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   FormControl,
   InputLabel,
   MenuItem,
@@ -53,6 +54,12 @@ type ProjectSetupPanelProps = {
 
 export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
   const projectTitle = props.isCreatingProject ? 'Create new project' : props.workspaceProjectName || props.projectName || 'Edit project'
+  const validOrganizationSet = new Set<string>(customerOrganizationOptions)
+  const invalidOrganizations = props.projectOrganizations.filter((organization) => !validOrganizationSet.has(organization))
+
+  function removeOrganization(organizationToRemove: string) {
+    props.onChangeProjectOrganizations(props.projectOrganizations.filter((organization) => organization !== organizationToRemove))
+  }
 
   return (
     <Box className="workspace-panel">
@@ -107,7 +114,7 @@ export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
             helperText={props.projectType === 'change_request_discovery' ? 'Use the Jira Product Discovery issue key or URL you want this project to publish to.' : undefined}
             fullWidth
           />
-          {props.projectType === 'full_discovery' ? (
+          {!props.isCreatingProject && props.projectType === 'full_discovery' ? (
             <TextField
               label="Confluence destination URL"
               value={props.projectConfluencePageUrl}
@@ -131,17 +138,25 @@ export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
                   {option}
                 </MenuItem>
               ))}
-              <MenuItem value="Other">Other</MenuItem>
             </Select>
           </FormControl>
-          {props.projectOrganizations.includes('Other') ? (
-            <TextField
-              label="Other organizations"
-              value={props.projectOrganizationOther}
-              onChange={(event) => props.onChangeProjectOrganizationOther(event.target.value)}
-              placeholder="Comma-separated organizations"
-              fullWidth
-            />
+          {props.projectOrganizations.length > 0 ? (
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+              {props.projectOrganizations.map((organization) => (
+                <Chip
+                  key={organization}
+                  label={organization}
+                  onDelete={() => removeOrganization(organization)}
+                  color={invalidOrganizations.includes(organization) ? 'warning' : 'default'}
+                  variant="outlined"
+                />
+              ))}
+            </Stack>
+          ) : null}
+          {invalidOrganizations.length > 0 ? (
+            <Typography className="panel-note">
+              Remove outdated organization values before saving. Highlighted items are not valid Jira options.
+            </Typography>
           ) : null}
           <FormControl fullWidth>
             <InputLabel id="setup-project-vertical-label">Vertical</InputLabel>
