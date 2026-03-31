@@ -131,5 +131,5 @@ Use this file to record stable rollback points after each major change.
 ## 2026-03-31 11:26
 
 - Title: CPR checkpoint - pilot hardening, audit trail, and live workflow coverage
-- Commit: `f2dd606`
+- Commit: `35cc4f3`
 - Notes: Automatic CPR checkpoint.
