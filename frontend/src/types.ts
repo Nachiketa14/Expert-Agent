@@ -9,22 +9,70 @@ export type ConfigResponse = {
     templates: string[]
   }
   runtime: {
+    app_version: string
+    feedback_form_url: string
+    feedback_service_desk_id: string
+    feedback_request_type_id: string
     frontend_mode: string
     frontend_available: boolean
     server_credentials: {
       openai: boolean
       twilio: boolean
+      teams: boolean
+    }
+    identity: {
+      enabled: boolean
+      provider: string
+      entra: {
+        tenant_id: string
+        client_id: string
+        authority: string
+        audience: string
+        scope: string
+      }
     }
     whatsapp_history_limit: number
   }
   artifact_review_rubric: RubricPayload
 }
 
+export type IdentitySession = {
+  authenticated: boolean
+  provider: string
+  display_name?: string
+  email?: string
+  username?: string
+  actor_name?: string
+  tenant_id?: string
+  object_id?: string
+  subject?: string
+  roles?: string[]
+  scopes?: string[]
+}
+
+export type IdentityAuditEvent = {
+  id: number
+  provider: string
+  event_type: string
+  actor_name: string
+  actor_email: string
+  actor_subject: string
+  actor_tenant_id: string
+  route: string
+  method: string
+  status_code: number
+  details: Record<string, string | number | boolean | null>
+  created_at: string
+}
+
 export type Project = {
   id: number
   name: string
   project_type: 'full_discovery' | 'change_request_discovery'
+  jira_project_key: string
   description: string
+  novel_features: string
+  potential_later_phase_features: string
   creator: string
   collaborators: string[]
   plan_id: string
@@ -35,6 +83,8 @@ export type Project = {
   platform_context: string
   organizations: string[]
   verticals: string[]
+  operating_areas: string[]
+  primary_operating_area: string
   created_by?: string
   updated_by?: string
   created_at?: string
@@ -44,8 +94,10 @@ export type Project = {
 export type SMEProfile = {
   id: number
   project_sme_id?: number
+  persona_key?: string
   name: string
   email?: string
+  linkedin_url?: string
   title: string
   organization?: string
   team: string
@@ -53,6 +105,7 @@ export type SMEProfile = {
   vertical: string
   expertise: string
   whatsapp_phone: string
+  teams_upn?: string
   linkedin_content?: string
   notes?: string
   scope?: string
@@ -66,6 +119,10 @@ export type DiscoverySession = {
   id: number
   project_id: number
   sme_profile_id: number | null
+  session_type?: 'discovery' | 'architect_input'
+  pre_read_artifact_id?: number | null
+  pre_read_artifact_title?: string
+  pre_read_artifact_type?: string
   title: string
   session_timestamp?: string
   interaction_mode: string
@@ -260,6 +317,18 @@ export const verticalOptions = [
   'Third-Party Development',
 ] as const
 
+export const operatingAreaOptions = [
+  'Table Games Operations',
+  'Cage & Treasury',
+  'Player Development',
+  'Casino Marketing',
+  'Finance & Accounting',
+  'Performance Analysis',
+  'Compliance & AML',
+  'Surveillance & Security',
+  'HR & Workforce Management',
+] as const
+
 export const verticalToneMap: Record<string, { background: string; border: string; text: string }> = {
   'Table Solutions': { background: '#fbe4e7', border: '#A32136', text: '#7d1a2a' },
   'Cage Solutions': { background: '#fff4bf', border: '#d4b106', text: '#6b5a00' },
@@ -281,17 +350,20 @@ export const phoneCountryOptions = [
 export const navItems: Array<{ key: NavKey; label: string }> = [
   { key: 'overview', label: 'Project Overview' },
   { key: 'smes', label: 'SMEs' },
+  { key: 'sources', label: 'Source Materials' },
   { key: 'sessions', label: 'Sessions' },
   { key: 'outputs', label: 'Outputs' },
   { key: 'knowledge', label: 'Knowledge Base' },
-  { key: 'sources', label: 'Source Materials' },
 ]
 
 export const defaultProjectSeed = {
   name: 'Progressive Application Refresh',
   project_type: 'full_discovery' as const,
+  jira_project_key: '',
   description:
     'Discovery workspace for the next iteration of the progressive application, with PM-led setup and SME-driven sessions.',
+  novel_features: '',
+  potential_later_phase_features: '',
   creator: '',
   collaborators: [],
   plan_id: '',
@@ -303,12 +375,17 @@ export const defaultProjectSeed = {
     'Perfect Pay platform context. Keep the conversation business-led, use casino-native language, and connect discovery back to workflows, controls, dependencies, and operator impact.',
   organizations: ['Caesars Entertainment'],
   verticals: ['Game Studio'],
+  operating_areas: ['Table Games Operations'],
+  primary_operating_area: 'Table Games Operations',
 }
 
 export const emptyProjectSeed = {
   name: '',
   project_type: 'full_discovery' as const,
+  jira_project_key: '',
   description: '',
+  novel_features: '',
+  potential_later_phase_features: '',
   creator: '',
   collaborators: [],
   plan_id: '',
@@ -319,6 +396,8 @@ export const emptyProjectSeed = {
   platform_context: '',
   organizations: [],
   verticals: [],
+  operating_areas: [],
+  primary_operating_area: '',
 }
 
 export const projectTypeOptions = [
@@ -349,6 +428,13 @@ export const defaultSessionSeed = [
     status: 'submitted',
     summary: 'Imported notes and transcript snippets captured as reusable source material.',
   },
+  {
+    title: 'Architect input session',
+    interaction_mode: 'facilitated',
+    status: 'in_progress',
+    summary: 'Structured architecture input session grounded by the PRD pre-read and used for engineering handoff.',
+    session_type: 'architect_input',
+  },
 ]
 
 export const defaultKnowledgeSeed = [
@@ -363,10 +449,13 @@ export const defaultKnowledgeSeed = [
 export const defaultArtifactSeed = [
   { artifact_type: 'executive_summary', title: 'Executive summary', content: 'Leadership-facing summary tied to the current knowledge model.' },
   { artifact_type: 'product_brief', title: 'Product brief', content: 'Product brief tied to the current knowledge model and discovery evidence.' },
+  { artifact_type: 'pm_x_file', title: 'PM X-File', content: 'Peer-review style gap analysis showing where evidence is thin and what source additions would improve outputs.' },
   { artifact_type: 'prd', title: 'PRD draft', content: 'Structured requirements that can evolve as discovery continues.' },
+  { artifact_type: 'developer_ready_prompt', title: 'Developer-ready prompt', content: 'Engineering handoff prompt grounded in the PRD and architect input session.' },
   { artifact_type: 'sow', title: 'SOW document', content: 'Scope-of-work style summary for downstream planning and alignment.' },
-  { artifact_type: 'epics', title: 'Epics', content: 'PM-triggered epic summary generated from the current project knowledge model.' },
+  { artifact_type: 'epics', title: 'Epics', content: 'Epic-only planning output generated from the current project knowledge model.' },
   { artifact_type: 'epics_stories_ac', title: 'Epics + stories + AC', content: 'Combined epics, user stories, and acceptance criteria package for engineering and QE handoff.' },
+  { artifact_type: 'jira_hierarchy_csv', title: 'Jira hierarchy CSV', content: 'CSV export of Initiative, Epic, and Story rows structured for Jira import workflows.' },
 ]
 
 export function standardArtifactSeed(projectType: Project['project_type']) {

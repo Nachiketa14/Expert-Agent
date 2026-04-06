@@ -18,6 +18,7 @@ import {
 import { useState } from 'react'
 
 import { projectTypeOptions, roleOptions, type Project, type StatusState } from '../types'
+import type { IdentityAuditEvent, IdentitySession } from '../types'
 
 type ServiceStatus = { state: StatusState; text: string }
 
@@ -30,6 +31,10 @@ type SettingsDrawerProps = {
   openAiKey: string
   twilioSid: string
   twilioToken: string
+  authEnabled: boolean
+  authLoading: boolean
+  identitySession: IdentitySession | null
+  identityAudit: IdentityAuditEvent[]
   operatorName: string
   openAiStatus: ServiceStatus
   twilioStatus: ServiceStatus
@@ -67,6 +72,7 @@ type SettingsDrawerProps = {
   onSaveTwilio: () => void
   onTestTwilio: () => void
   onSaveOperator: () => void
+  onRefreshIdentityAudit: () => void
   onSaveProject: () => void
 }
 
@@ -167,16 +173,58 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
 
           {tab === 2 ? (
             <Stack spacing={2}>
-              <TextField
-                label="Operator name"
-                value={props.operatorName}
-                onChange={(event) => props.onChangeOperatorName(event.target.value)}
-                fullWidth
-                helperText="Used for audit trail entries such as who created sessions, sources, and outputs."
-              />
-              <Button variant="outlined" onClick={props.onSaveOperator}>
-                Save operator
-              </Button>
+              {props.authEnabled ? (
+                <Stack spacing={1.5}>
+                  <Chip
+                    label={props.authLoading ? 'Connecting to Microsoft Entra ID' : props.identitySession?.actor_name || 'Signed in with Microsoft Entra ID'}
+                    color="success"
+                    size="small"
+                  />
+                  <Typography variant="body2" color="text.secondary">
+                    Audit identity is taken from the signed-in Microsoft Entra ID account and applied to API mutations automatically.
+                  </Typography>
+                  <TextField
+                    label="Signed-in email"
+                    value={props.identitySession?.email || props.identitySession?.username || ''}
+                    fullWidth
+                    InputProps={{ readOnly: true }}
+                  />
+                  <Button variant="outlined" onClick={props.onRefreshIdentityAudit}>
+                    Refresh identity audit
+                  </Button>
+                  <Stack spacing={1}>
+                    {props.identityAudit.length === 0 ? (
+                      <Typography variant="body2" color="text.secondary">
+                        No identity audit events have been recorded yet.
+                      </Typography>
+                    ) : (
+                      props.identityAudit.slice(0, 8).map((event) => (
+                        <Box key={event.id} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, px: 1.5, py: 1 }}>
+                          <Typography variant="body2" fontWeight={600}>
+                            {event.event_type.replaceAll('_', ' ')}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {event.method} {event.route} · {event.actor_email || event.actor_name} · {event.created_at}
+                          </Typography>
+                        </Box>
+                      ))
+                    )}
+                  </Stack>
+                </Stack>
+              ) : (
+                <>
+                  <TextField
+                    label="Operator name"
+                    value={props.operatorName}
+                    onChange={(event) => props.onChangeOperatorName(event.target.value)}
+                    fullWidth
+                    helperText="Used for audit trail entries such as who created sessions, sources, and outputs."
+                  />
+                  <Button variant="outlined" onClick={props.onSaveOperator}>
+                    Save operator
+                  </Button>
+                </>
+              )}
               <FormControl fullWidth>
                 <InputLabel id="drawer-project-select-label">Current project</InputLabel>
                 <Select

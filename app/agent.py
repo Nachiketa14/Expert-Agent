@@ -61,10 +61,12 @@ class ExpertAgent:
         self.output_contracts = {
             "executive_summary": _read_text(SKILL_ROOT / "assets" / "executive-summary-output-contract.md"),
             "product_brief": _read_text(SKILL_ROOT / "assets" / "product-brief-output-contract.md"),
+            "pm_x_file": _read_text(SKILL_ROOT / "assets" / "pm-x-file-output-contract.md"),
             "prd": _read_text(SKILL_ROOT / "assets" / "prd-output-contract.md"),
             "sow": _read_text(SKILL_ROOT / "assets" / "sow-output-contract.md"),
             "epics": _read_text(SKILL_ROOT / "assets" / "epics-output-contract.md"),
             "epics_stories_ac": _read_text(SKILL_ROOT / "assets" / "epics-stories-ac-output-contract.md"),
+            "developer_ready_prompt": _read_text(SKILL_ROOT / "assets" / "developer-ready-prompt-output-contract.md"),
         }
 
     def build_system_prompt(
@@ -327,9 +329,11 @@ class ExpertAgent:
             "prd": "Create a polished PRD that interprets the source materials instead of copying them.",
             "executive_summary": "Create a concise, decision-oriented executive summary for leadership.",
             "product_brief": "Create a product brief for product and delivery stakeholders.",
+            "pm_x_file": "Create a PM completeness file that helps the PM improve the project. Focus on what is missing, what outputs are weakened, what the PM should ask next, and what source materials and knowledge entries need to be added.",
             "sow": "Create a scope-of-work style artifact.",
             "epics": "Create a clean epic set for engineering planning.",
             "epics_stories_ac": "Create an engineering handoff package with epics, stories, and acceptance criteria.",
+            "developer_ready_prompt": "Create a developer-ready implementation prompt grounded in the PRD and architect input. It must be directly usable as an engineering handoff.",
         }
 
         artifact_instructions = artifact_instruction_map.get(

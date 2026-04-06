@@ -10,6 +10,8 @@ import {
   type ContextQueryResponse,
   type DiscoverySessionDetail,
   type HealthResponse,
+  type IdentityAuditEvent,
+  type IdentitySession,
   type Project,
   type SMEProfile,
   type RubricPayload,
@@ -17,6 +19,18 @@ import {
 } from './types'
 
 const OPERATOR_STORAGE_KEY = 'expert-agent-operator-name'
+type AccessTokenProvider = () => Promise<string | null>
+
+let accessTokenProvider: AccessTokenProvider | null = null
+let identityProvider: (() => IdentitySession | null) | null = null
+
+export function setAccessTokenProvider(provider: AccessTokenProvider | null) {
+  accessTokenProvider = provider
+}
+
+export function setIdentityProvider(provider: (() => IdentitySession | null) | null) {
+  identityProvider = provider
+}
 
 function getOperatorName(): string {
   if (typeof window === 'undefined') return ''
@@ -24,9 +38,23 @@ function getOperatorName(): string {
 }
 
 function withActor<T extends Record<string, unknown>>(payload: T): T & { actor_name?: string } {
-  const actorName = getOperatorName()
+  const actorName = identityProvider?.()?.actor_name?.trim() || getOperatorName()
   if (!actorName) return payload
   return { ...payload, actor_name: actorName }
+}
+
+async function buildHeaders(initHeaders?: HeadersInit): Promise<Headers> {
+  const headers = new Headers(initHeaders)
+  const token = accessTokenProvider ? await accessTokenProvider() : null
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+  return headers
+}
+
+async function authorizedFetch(url: string, init?: RequestInit): Promise<Response> {
+  const headers = await buildHeaders(init?.headers)
+  return fetch(url, { cache: 'no-store', ...init, headers })
 }
 
 async function readError(response: Response): Promise<string> {
@@ -44,7 +72,7 @@ async function readError(response: Response): Promise<string> {
 }
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init)
+  const response = await authorizedFetch(url, init)
   if (!response.ok) {
     throw new Error(await readError(response))
   }
@@ -59,15 +87,34 @@ export async function fetchConfig(): Promise<ConfigResponse> {
   return getJson<ConfigResponse>('/api/config')
 }
 
+export async function fetchIdentitySession(): Promise<IdentitySession> {
+  const payload = await getJson<{ identity: IdentitySession }>('/api/auth/session')
+  return payload.identity
+}
+
+export async function fetchIdentityAudit(limit = 25): Promise<IdentityAuditEvent[]> {
+  const payload = await getJson<{ events: IdentityAuditEvent[] }>(`/api/identity-audit?limit=${limit}`)
+  return payload.events
+}
+
 export async function fetchProjects(): Promise<Project[]> {
   const payload = await getJson<{ projects: Project[] }>('/api/projects')
   return payload.projects
 }
 
+export async function fetchProjectDirectory(): Promise<{ projects: Project[]; workspace: null }> {
+  const projects = await fetchProjects()
+  return { projects, workspace: null }
+}
+
 export async function saveProject(project: {
+  id?: number
   name: string
   project_type: string
+  jira_project_key: string
   description: string
+  novel_features: string
+  potential_later_phase_features: string
   creator: string
   collaborators: string[]
   plan_id: string
@@ -78,6 +125,8 @@ export async function saveProject(project: {
   platform_context: string
   organizations: string[]
   verticals: string[]
+  operating_areas: string[]
+  primary_operating_area: string
 }): Promise<Project> {
   const payload = await getJson<{ project: Project }>('/api/projects', {
     method: 'POST',
@@ -147,6 +196,20 @@ export async function sendWhatsAppInvite(sessionId: number, data: {
   )
 }
 
+export async function sendTeamsInvite(sessionId: number, data: {
+  app_base_url?: string
+  teams_upn?: string
+}): Promise<{ session: DiscoverySessionDetail; invite: { channel_key: string; session_url: string; message_id: string; status: string } }> {
+  return getJson<{ session: DiscoverySessionDetail; invite: { channel_key: string; session_url: string; message_id: string; status: string } }>(
+    `/api/sessions/${sessionId}/teams/invite`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(withActor(data)),
+    },
+  )
+}
+
 export async function updateSessionMessage(messageId: number, content: string): Promise<DiscoverySessionDetail> {
   const payload = await getJson<{ session: DiscoverySessionDetail }>(`/api/session-messages/${messageId}`, {
     method: 'PATCH',
@@ -158,7 +221,7 @@ export async function updateSessionMessage(messageId: number, content: string): 
 
 async function seedDefaultWorkspace(projectId: number) {
   await Promise.all(
-    defaultSessionSeed.map((session) =>
+    defaultSessionSeed.map(async (session) =>
       fetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -167,7 +230,7 @@ async function seedDefaultWorkspace(projectId: number) {
     ),
   )
   await Promise.all(
-    defaultKnowledgeSeed.map((entry) =>
+    defaultKnowledgeSeed.map(async (entry) =>
       fetch('/api/knowledge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -176,7 +239,7 @@ async function seedDefaultWorkspace(projectId: number) {
     ),
   )
   await Promise.all(
-    standardArtifactSeed(defaultProjectSeed.project_type).map((artifact) =>
+    standardArtifactSeed(defaultProjectSeed.project_type).map(async (artifact) =>
       fetch('/api/artifacts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -185,7 +248,7 @@ async function seedDefaultWorkspace(projectId: number) {
     ),
   )
   await Promise.all(
-    defaultDocumentSeed.map((document) =>
+    defaultDocumentSeed.map(async (document) =>
       fetch(`/api/projects/${projectId}/documents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -220,9 +283,12 @@ export async function createSampleWorkspace(): Promise<{ projects: Project[]; wo
 
 export async function saveSme(profile: {
   id?: number
+  persona_key?: string
   name: string
   whatsapp_phone: string
+  teams_upn?: string
   email: string
+  linkedin_url?: string
   title: string
   organization: string
   team: string
@@ -241,6 +307,8 @@ export async function saveSme(profile: {
 
 export async function saveSession(session: {
   project_id: number
+  session_type?: string
+  pre_read_artifact_id?: number | null
   title: string
   session_timestamp: string
   interaction_mode: string
@@ -335,7 +403,7 @@ export async function uploadProjectDocument(projectId: number, data: {
   form.append('source_type', data.source_type)
   form.append('content', data.content)
   if (data.document_id) form.append('document_id', String(data.document_id))
-  const actorName = getOperatorName()
+  const actorName = identityProvider?.()?.actor_name?.trim() || getOperatorName()
   if (actorName) form.append('actor_name', actorName)
   const payload = await getJson<{ document: { id: number; title: string; source_type: string; content: string; reference_link?: string; external_key?: string; file_name?: string; mime_type?: string } }>(
     `/api/projects/${projectId}/documents/upload`,
@@ -496,6 +564,16 @@ export async function validateJpd(projectId: number): Promise<{ valid: boolean; 
   })
 }
 
+export async function createJiraIssuesFromArtifact(
+  artifactId: number,
+): Promise<{ created_count: number; issues: Array<{ issue_key: string; issue_type: string; summary: string; issue_url: string }> }> {
+  return getJson(`/api/artifacts/${artifactId}/create-jira`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(withActor({})),
+  })
+}
+
 export async function publishArtifactToConfluence(
   artifactId: number,
   pageUrl: string,
@@ -537,4 +615,17 @@ export async function saveArtifactReviewFeedback(
       body: JSON.stringify(withActor(feedback)),
     },
   )
+}
+
+export async function submitFeedbackRequest(data: {
+  issue_type: 'Feedback or Observation' | 'Defect (test case fail)'
+  summary: string
+  details: string
+  actor_email?: string
+}): Promise<{ created: boolean; issue_key: string; issue_url: string; request_id: string; portal_url: string }> {
+  return getJson('/api/feedback/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(withActor(data)),
+  })
 }

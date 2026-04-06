@@ -9,6 +9,7 @@ import pytest
 
 from app import main
 from app.config import RuntimeSettings
+from app import teams
 from app import whatsapp
 
 
@@ -18,6 +19,75 @@ def test_health_and_config_endpoints(client):
     assert "manifest" in config
     assert "runtime" in config
     assert "table_games" in config["starter_questions"]
+
+
+def test_entra_protects_api_when_enabled(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        main,
+        "settings",
+        RuntimeSettings(
+            openai_api_key="",
+            twilio_auth_token="",
+            twilio_account_sid="",
+            twilio_account_auth_token="",
+            entra_tenant_id="tenant-id",
+            entra_client_id="client-id",
+            entra_authority="https://login.microsoftonline.com/tenant-id",
+            entra_api_audience="api://client-id",
+            entra_api_scope="api://client-id/access_as_user",
+            whatsapp_history_limit=18,
+        ),
+    )
+
+    protected = client.get("/api/projects")
+    public_config = client.get("/api/config")
+
+    assert protected.status_code == 401
+    assert "Microsoft Entra ID" in protected.json()["detail"]
+    assert public_config.status_code == 200
+    assert public_config.json()["runtime"]["identity"]["enabled"] is True
+
+
+def test_entra_identity_audit_records_authenticated_mutation(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        main,
+        "settings",
+        RuntimeSettings(
+            openai_api_key="",
+            twilio_auth_token="",
+            twilio_account_sid="",
+            twilio_account_auth_token="",
+            entra_tenant_id="tenant-id",
+            entra_client_id="client-id",
+            entra_authority="https://login.microsoftonline.com/tenant-id",
+            entra_api_audience="api://client-id",
+            entra_api_scope="api://client-id/access_as_user",
+            whatsapp_history_limit=18,
+        ),
+    )
+
+    async def fake_authenticate(request, runtime, validator):
+        request.state.identity = SimpleNamespace(
+            actor_name="Casey Operator (casey@example.com)",
+            email="casey@example.com",
+            subject="subject-123",
+            tenant_id="tenant-id",
+        )
+        return request.state.identity
+
+    monkeypatch.setattr(main, "authenticate_request", fake_authenticate)
+
+    created = client.post(
+        "/api/projects",
+        json={"name": "Identity Audited Project", "actor_name": "Casey Operator (casey@example.com)"},
+    )
+    audit = client.get("/api/identity-audit")
+
+    assert created.status_code == 200
+    assert created.json()["project"]["created_by"] == "Casey Operator (casey@example.com)"
+    assert audit.status_code == 200
+    assert audit.json()["events"][0]["event_type"] == "api_mutation"
+    assert audit.json()["events"][0]["actor_email"] == "casey@example.com"
 
 
 def test_root_returns_runtime_fallback_shell(client):
@@ -77,8 +147,10 @@ def test_upsert_sme_and_recommend(client):
     response = client.post(
         "/api/smes",
         json={
+            "persona_key": "persona-02-table-supervisor",
             "name": "Morgan Ops",
             "whatsapp_phone": "whatsapp:+15551110000",
+            "teams_upn": "morgan.ops@example.com",
             "email": "morgan@example.com",
             "title": "Floor Operations Manager",
             "organization": "Caesars Entertainment",
@@ -90,6 +162,8 @@ def test_upsert_sme_and_recommend(client):
     assert response.status_code == 200
     assert response.json()["profile"]["email"] == "morgan@example.com"
     assert response.json()["profile"]["organization"] == "Caesars Entertainment"
+    assert response.json()["profile"]["persona_key"] == "persona-02-table-supervisor"
+    assert response.json()["profile"]["teams_upn"] == "morgan.ops@example.com"
 
     recommendations = client.post(
         "/api/smes/recommend",
@@ -125,6 +199,22 @@ def test_project_workspace_uses_project_scoped_smes(client):
     assert workspace.status_code == 200
     assert len(workspace.json()["smes"]) == 1
     assert workspace.json()["smes"][0]["name"] == "Casey Ops"
+
+
+def test_project_operating_areas_persist_through_api(client):
+    response = client.post(
+        "/api/projects",
+        json={
+            "name": "Operating Area API Project",
+            "operating_areas": ["Table Games Operations", "Compliance & AML"],
+            "primary_operating_area": "Compliance & AML",
+        },
+    )
+
+    assert response.status_code == 200
+    project = response.json()["project"]
+    assert project["operating_areas"] == ["Compliance & AML", "Table Games Operations"]
+    assert project["primary_operating_area"] == "Compliance & AML"
 
 
 def test_project_type_and_target_issue_flow_through_api(client):
@@ -511,10 +601,24 @@ def test_seeded_end_to_end_project_workflow(client):
     assert len(payload["knowledge"]) >= 4
     artifact_types = {artifact["artifact_type"] for artifact in payload["artifacts"]}
     assert {"brief", "prd", "epics", "epics_stories_ac"} <= artifact_types
+    assert "jira_hierarchy_csv" not in artifact_types
     assert {"test_scenarios", "test_cases", "traceability_matrix", "test_gaps"} <= artifact_types
 
 
-def test_confluence_structural_fixture_workflow(client):
+def test_confluence_structural_fixture_workflow(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        main,
+        "settings",
+        RuntimeSettings(
+            openai_api_key="",
+            twilio_auth_token="",
+            twilio_account_sid="",
+            twilio_account_auth_token="",
+            whatsapp_history_limit=18,
+            frontend_dist_dir=main.settings.frontend_dist_dir,
+            frontend_index_file=main.settings.frontend_index_file,
+        ),
+    )
     project_response = client.post(
         "/api/projects",
         json={
@@ -577,11 +681,10 @@ def test_confluence_structural_fixture_workflow(client):
     content = refreshed.json()["artifact"]["content"]
 
     assert "Confluence-ready PRD" not in content
-    assert "# Confluence Fixture Project PRD Draft" in content
-    assert "## Scope statement" in content
-    assert "## Workflows" in content
-    assert "## Business rules" in content
-    assert "## Constraints and assumptions" in content
+    assert "# Confluence Fixture Project PRD" in content
+    assert "## Business Context / Rationale" in content
+    assert "## Functional Requirements" in content
+    assert "## Configuration" in content
     assert "Customer enrollment workflow" in content
     assert "Eligibility rule" in content
 
@@ -592,12 +695,103 @@ def test_confluence_structural_fixture_workflow(client):
     assert any(entry["source_document_title"] == "Confluence source page" for entry in workspace["knowledge"])
 
 
+def test_architect_input_session_captures_structured_knowledge_and_developer_prompt(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        main,
+        "settings",
+        RuntimeSettings(
+            openai_api_key="",
+            twilio_auth_token="",
+            twilio_account_sid="",
+            twilio_account_auth_token="",
+            whatsapp_history_limit=18,
+            frontend_dist_dir=main.settings.frontend_dist_dir,
+            frontend_index_file=main.settings.frontend_index_file,
+        ),
+    )
+    project_response = client.post(
+        "/api/projects",
+        json={
+            "name": "Architect Prompt Project",
+            "description": "Turn PRD review into structured architect input and engineering handoff.",
+        },
+    )
+    project_id = project_response.json()["project"]["id"]
+
+    prd_artifact = client.post(
+        "/api/artifacts",
+        json={"project_id": project_id, "artifact_type": "prd", "title": "PRD draft"},
+    ).json()["artifact"]
+    client.post(
+        f"/api/artifacts/{prd_artifact['id']}/refresh",
+        json={"refresh_note": "Initial PRD"},
+    )
+
+    architect_session = client.post(
+        "/api/sessions",
+        json={
+            "project_id": project_id,
+            "session_type": "architect_input",
+            "pre_read_artifact_id": prd_artifact["id"],
+            "title": "Architecture input workshop",
+            "interaction_mode": "facilitated",
+            "participant_role": "architecture",
+            "topic": "Architecture input for engineering handoff",
+        },
+    )
+    assert architect_session.status_code == 200
+    session_id = architect_session.json()["session"]["id"]
+
+    response_text = (
+        "The service must preserve the existing transaction API and event contracts. "
+        "Response latency should stay under two seconds for standard approvals. "
+        "This depends on the identity service and the nightly reporting feed. "
+        "A key risk is partial approval state during retries. "
+        "Handle the edge case where a duplicate request arrives after timeout. "
+        "Success means engineering can implement without reopening architecture review."
+    )
+    session_message = client.post(
+        f"/api/sessions/{session_id}/messages",
+        json={"role": "user", "content": response_text},
+    )
+    assert session_message.status_code == 200
+
+    workspace = client.get(f"/api/projects/{project_id}/workspace").json()
+    architect_entries = [entry for entry in workspace["knowledge"] if entry["source_session_id"] == session_id]
+    captured_types = {entry["entry_type"] for entry in architect_entries}
+    assert {"functional_requirement", "non_functional_requirement", "dependency", "risk", "edge_case", "success_criterion"} <= captured_types
+
+    prompt_artifact = client.post(
+        "/api/artifacts",
+        json={"project_id": project_id, "artifact_type": "developer_ready_prompt", "title": "Developer-ready prompt"},
+    ).json()["artifact"]
+    refreshed = client.post(
+        f"/api/artifacts/{prompt_artifact['id']}/refresh",
+        json={"refresh_note": "Generate developer handoff"},
+    )
+    assert refreshed.status_code == 200
+    content = refreshed.json()["artifact"]["content"]
+
+    assert "# Architect Prompt Project Developer-Ready Prompt" in content
+    assert "## Source Traceability" in content
+    assert "PRD pre-read: PRD draft" in content
+    assert "Architect input session: Architecture input workshop" in content
+    assert "## Functional Requirements" in content
+    assert "## Non-Functional Requirements" in content
+    assert "## Constraints" in content
+    assert "## Dependencies" in content
+    assert "## Risks" in content
+    assert "## Edge Cases" in content
+    assert "## Success Criteria" in content
+
+
 def test_jira_structural_fixture_workflow(client):
     project_response = client.post(
         "/api/projects",
         json={
             "name": "Jira Fixture Project",
             "project_type": "change_request_discovery",
+            "jira_project_key": "PROD",
             "description": "Clarify a small customer request for Jira intake.",
             "target_issue_id": "ABC-123",
         },
@@ -635,6 +829,7 @@ def test_jira_structural_fixture_workflow(client):
         response = client.post("/api/knowledge", json={"project_id": project_id, **entry})
         assert response.status_code == 200
 
+
     artifact_response = client.post(
         "/api/artifacts",
         json={"project_id": project_id, "artifact_type": "brief", "title": "Change request brief"},
@@ -661,18 +856,77 @@ def test_jira_structural_fixture_workflow(client):
     assert "The system supports change request intake." in artifacts["epics_stories_ac"]
     assert "Existing issue alignment" in artifacts["epics_stories_ac"]
     assert "Exception path" in artifacts["epics_stories_ac"]
+    assert "Project Key,Issue Id,Issue Type,Summary,Description,Parent,Acceptance Criteria" in artifacts["jira_hierarchy_csv"]
+    assert "PROD,100,Initiative,Jira Fixture Project" in artifacts["jira_hierarchy_csv"]
 
     workspace = client.get(f"/api/projects/{project_id}/workspace").json()
     assert workspace["project"]["target_issue_id"] == "ABC-123"
 
-    reviewed = client.post(
-        f"/api/artifacts/{artifact_id}/review",
-        json={"review_status": "confirmed", "refresh_note": "Ready for stakeholder circulation."},
+
+def test_project_update_by_id_persists_jira_project_key(client):
+    create_response = client.post(
+        "/api/projects",
+        json={
+            "name": "Persist Jira Key Project",
+            "description": "Initial project payload.",
+        },
     )
-    assert reviewed.status_code == 200
-    reviewed_artifact = reviewed.json()["artifact"]
-    assert reviewed_artifact["review_status"] == "confirmed"
-    assert reviewed_artifact["refresh_note"] == "Ready for stakeholder circulation."
+    assert create_response.status_code == 200
+    created_project = create_response.json()["project"]
+
+    update_response = client.post(
+        "/api/projects",
+        json={
+            "id": created_project["id"],
+            "name": "Persist Jira Key Project",
+            "jira_project_key": "EA",
+            "description": "Updated project payload.",
+        },
+    )
+    assert update_response.status_code == 200
+    updated_project = update_response.json()["project"]
+    assert updated_project["jira_project_key"] == "EA"
+
+    workspace_response = client.get(f"/api/projects/{created_project['id']}/workspace")
+    assert workspace_response.status_code == 200
+    assert workspace_response.json()["project"]["jira_project_key"] == "EA"
+
+
+def test_create_jira_issues_from_csv_artifact_route(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main, "JIRA_BASE_URL", "https://jira.example.test")
+    monkeypatch.setattr(main, "JIRA_EMAIL", "pm@example.com")
+    monkeypatch.setattr(main, "JIRA_API_TOKEN", "jira-token")
+    async def fake_create_issues_from_jira_hierarchy_csv(**kwargs):
+        return {
+            "created_count": 2,
+            "issues": [
+                {"placeholder_id": "100", "issue_key": "PROD-101", "issue_type": "Epic", "summary": "Payments", "issue_url": "https://jira.example.test/browse/PROD-101"},
+                {"placeholder_id": "200", "issue_key": "PROD-102", "issue_type": "Story", "summary": "Wallet launch", "issue_url": "https://jira.example.test/browse/PROD-102"},
+            ],
+        }
+    monkeypatch.setattr(main, "create_issues_from_jira_hierarchy_csv", fake_create_issues_from_jira_hierarchy_csv)
+
+    project = client.post(
+        "/api/projects",
+        json={"name": "Direct Jira Create Project", "jira_project_key": "PROD"},
+    ).json()["project"]
+    project_id = project["id"]
+    client.post(
+        "/api/knowledge",
+        json={"project_id": project_id, "entry_type": "workflow", "title": "Wallet launch", "content": "Players launch wallet from table tap."},
+    )
+
+    decomposition = client.post(
+        f"/api/projects/{project_id}/decomposition",
+        json={"refresh_note": "Generate Jira hierarchy artifact"},
+    ).json()["artifacts"]
+    jira_artifact = next(artifact for artifact in decomposition if artifact["artifact_type"] == "jira_hierarchy_csv")
+
+    response = client.post(f"/api/artifacts/{jira_artifact['id']}/create-jira", json={})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["created_count"] == 2
+    assert payload["issues"][0]["issue_key"] == "PROD-101"
 
 
 def test_project_context_query_endpoint(client):
@@ -743,10 +997,12 @@ def test_project_decomposition_endpoint_generates_downstream_artifacts(client):
     payload = response.json()["artifacts"]
     artifact_types = {artifact["artifact_type"] for artifact in payload}
     assert {"epics", "epics_stories_ac"} <= artifact_types
+    assert "jira_hierarchy_csv" not in artifact_types
 
     workspace = client.get(f"/api/projects/{project_id}/workspace").json()
     stored_types = {artifact["artifact_type"] for artifact in workspace["artifacts"]}
     assert {"epics", "epics_stories_ac"} <= stored_types
+    assert "jira_hierarchy_csv" not in stored_types
 
 
 def test_artifact_review_feedback_endpoints(client):
@@ -1012,3 +1268,108 @@ def test_whatsapp_requires_openai_key(client, monkeypatch: pytest.MonkeyPatch):
     )
     assert response.status_code == 200
     assert "not configured yet" in response.text
+
+
+def test_teams_invite_binds_async_session_and_preserves_whatsapp_support(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main, "TEAMS_RELAY_URL", "https://teams-relay.example.test/messages")
+    monkeypatch.setattr(main.agent, "chat", lambda **_: "What is the current workflow?")
+
+    async def fake_send_teams_message(**kwargs):
+        return {"status": "queued", "message_id": "teams-msg-1", "channel_key": kwargs["channel_key"]}
+
+    monkeypatch.setattr(main, "send_teams_message", fake_send_teams_message)
+
+    sme = client.post(
+        "/api/smes",
+        json={
+            "name": "Taylor Teams",
+            "whatsapp_phone": "whatsapp:+15559990000",
+            "teams_upn": "taylor@example.com",
+            "email": "taylor@example.com",
+            "organization": "MGM Resorts",
+            "role_mode": "product",
+            "vertical": "Platform",
+            "expertise": "async discovery",
+        },
+    ).json()["profile"]
+    project = client.post("/api/projects", json={"name": "Teams Invite Project"}).json()["project"]
+    session = client.post(
+        "/api/sessions",
+        json={
+            "project_id": project["id"],
+            "title": "Async Teams Session",
+            "interaction_mode": "async",
+            "sme_profile_id": sme["id"],
+            "channel_type": "web",
+        },
+    ).json()["session"]
+
+    response = client.post(f"/api/sessions/{session['id']}/teams/invite", json={"app_base_url": "https://app.example.test"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["session"]["channel_type"] == "teams"
+    assert payload["session"]["channel_key"] == "teams:upn:taylor@example.com"
+    assert payload["invite"]["message_id"] == "teams-msg-1"
+    assert payload["session"]["messages"][0]["content"] == "What is the current workflow?"
+
+
+def test_teams_webhook_appends_sme_reply_and_sends_next_question(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(main, "WHATSAPP_OPENAI_API_KEY", "secret")
+    monkeypatch.setattr(main, "TEAMS_RELAY_URL", "https://teams-relay.example.test/messages")
+    monkeypatch.setattr(main, "TEAMS_WEBHOOK_SECRET", "teams-secret")
+    monkeypatch.setattr(main.agent, "chat", lambda **_: "Can you walk me through the exception path?")
+
+    deliveries: list[dict[str, object]] = []
+
+    async def fake_send_teams_message(**kwargs):
+        deliveries.append(kwargs)
+        return {"status": "queued", "message_id": "teams-msg-2"}
+
+    monkeypatch.setattr(teams, "send_teams_message", fake_send_teams_message)
+
+    project = client.post("/api/projects", json={"name": "Teams Webhook Project"}).json()["project"]
+    sme = client.post(
+        "/api/smes",
+        json={
+            "name": "Jamie Teams",
+            "whatsapp_phone": "contact:jamie@example.com",
+            "teams_upn": "jamie@example.com",
+            "email": "jamie@example.com",
+            "organization": "Caesars Entertainment",
+            "role_mode": "finance",
+            "vertical": "Cage Solutions",
+            "expertise": "controls and approvals",
+        },
+    ).json()["profile"]
+    client.post(f"/api/projects/{project['id']}/smes", json={"sme_profile_id": sme["id"], "scope": "Treasury controls"})
+    session = client.post(
+        "/api/sessions",
+        json={
+            "project_id": project["id"],
+            "title": "Teams Async Session",
+            "interaction_mode": "async",
+            "channel_type": "teams",
+            "channel_key": "teams:upn:jamie@example.com",
+            "sme_profile_id": sme["id"],
+        },
+    ).json()["session"]
+
+    response = client.post(
+        "/webhooks/teams/messages",
+        json={
+            "channel_key": "teams:upn:jamie@example.com",
+            "project_id": project["id"],
+            "message": "We currently escalate large variances manually.",
+            "profile_name": "Jamie Teams",
+            "teams_upn": "jamie@example.com",
+        },
+        headers={"X-Teams-Webhook-Secret": "teams-secret"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["reply"] == "Can you walk me through the exception path?"
+    detail = client.get(f"/api/sessions/{session['id']}").json()["session"]
+    assert detail["messages"][-2]["content"] == "We currently escalate large variances manually."
+    assert detail["messages"][-1]["content"] == "Can you walk me through the exception path?"
+    assert deliveries[-1]["channel_key"] == "teams:upn:jamie@example.com"

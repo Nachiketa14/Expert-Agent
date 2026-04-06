@@ -51,6 +51,11 @@ ARTIFACT_REVIEW_GUIDANCE = {
         "Are assumptions, dependencies, and gaps visible?",
         "Would architecture and engineering know what to challenge or confirm?",
     ],
+    "pm_x_file": [
+        "Does it identify thin or missing evidence instead of restating the artifact?",
+        "Are the suggested source-material additions concrete and usable by a PM or domain reviewer?",
+        "Does it explain why the gap matters for downstream outputs such as PRD, decomposition, or QE handoff?",
+    ],
     "epics": [
         "Does each epic represent a coherent delivery outcome?",
         "Are the epics aligned to workflows or rule groupings?",

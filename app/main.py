@@ -5,26 +5,28 @@ import re
 import uuid
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
 from app.agent import ExpertAgent
+from app.auth import EntraTokenValidator, actor_name_from_request, authenticate_request, identity_payload, is_public_api_path
 from app.artifacts import build_artifact_content
 from app.config import settings
 from app.confluence_publish import create_artifact_page_in_confluence, extract_confluence_target, publish_artifact_to_confluence
 from app.cpr import run_cpr
 from app.decomposition import build_decomposition_package
 from app.ingestion import AUDIO_EXTENSIONS, extract_upload_text, transcribe_audio_bytes
-from app.jira_publish import fetch_jira_issue_source, publish_change_request_to_jira, validate_jira_issue_access
+from app.jira_publish import create_issues_from_jira_hierarchy_csv, fetch_jira_issue_source, publish_change_request_to_jira, submit_feedback_request_to_jira, validate_jira_issue_access
 from app.retrieval import project_context_manifest, query_project_context
 from app.review_rubric import rubric_payload
 from app.session_store import SessionStore, UPLOADS_DIR
+from app.teams import handle_teams_webhook, send_teams_message
 from app.testing import build_testing_package
 from app.whatsapp import handle_whatsapp_webhook, send_whatsapp_message
 
@@ -37,16 +39,28 @@ TWILIO_AUTH_TOKEN = settings.twilio_auth_token
 TWILIO_ACCOUNT_SID = settings.twilio_account_sid
 TWILIO_ACCOUNT_AUTH_TOKEN = settings.twilio_account_auth_token
 TWILIO_WHATSAPP_FROM = settings.twilio_whatsapp_from
+TEAMS_RELAY_URL = settings.teams_relay_url
+TEAMS_WEBHOOK_SECRET = settings.teams_webhook_secret
 JIRA_BASE_URL = settings.jira_base_url
 JIRA_CLOUD_ID = settings.jira_cloud_id
 JIRA_EMAIL = settings.jira_email
 JIRA_API_TOKEN = settings.jira_api_token
 JIRA_CUSTOMER_FIELD_ID = settings.jira_customer_field_id
+FEEDBACK_SERVICE_DESK_ID = settings.feedback_service_desk_id
+FEEDBACK_REQUEST_TYPE_ID = settings.feedback_request_type_id
 CONFLUENCE_BASE_URL = settings.confluence_base_url
 CONFLUENCE_CLOUD_ID = settings.confluence_cloud_id
 CONFLUENCE_EMAIL = settings.confluence_email
 CONFLUENCE_API_TOKEN = settings.confluence_api_token
 WHATSAPP_HISTORY_LIMIT = settings.whatsapp_history_limit
+entra_token_validator = EntraTokenValidator(settings)
+
+
+def _entra_validator() -> EntraTokenValidator:
+    global entra_token_validator
+    if entra_token_validator.runtime is not settings:
+        entra_token_validator = EntraTokenValidator(settings)
+    return entra_token_validator
 
 
 class ChatMessage(BaseModel):
@@ -75,9 +89,12 @@ class TwilioTestRequest(BaseModel):
 
 class SMEProfileRequest(BaseModel):
     id: Optional[int] = None
+    persona_key: str = ""
     name: str
     whatsapp_phone: str = ""
+    teams_upn: str = ""
     email: str = ""
+    linkedin_url: str = ""
     linkedin_content: str = ""
     title: str = ""
     organization: str = ""
@@ -103,9 +120,13 @@ class ProjectSMERequest(BaseModel):
 
 
 class ProjectRequest(BaseModel):
+    id: Optional[int] = None
     name: str
     project_type: str = "full_discovery"
+    jira_project_key: str = ""
     description: str = ""
+    novel_features: str = ""
+    potential_later_phase_features: str = ""
     creator: str = ""
     collaborators: list[str] = Field(default_factory=list)
     plan_id: str = ""
@@ -116,6 +137,8 @@ class ProjectRequest(BaseModel):
     platform_context: str = ""
     organizations: list[str] = Field(default_factory=list)
     verticals: list[str] = Field(default_factory=list)
+    operating_areas: list[str] = Field(default_factory=list)
+    primary_operating_area: str = ""
     actor_name: str = ""
 
 
@@ -138,6 +161,14 @@ class WebsiteImportRequest(BaseModel):
     url: str
     document_id: Optional[int] = None
     notes: str = ""
+    actor_name: str = ""
+
+
+class FeedbackSubmitRequest(BaseModel):
+    issue_type: str
+    summary: str
+    details: str
+    actor_email: str = ""
     actor_name: str = ""
 
 
@@ -233,7 +264,123 @@ def _remove_document_file(document: dict[str, object] | None) -> None:
         path.unlink()
 
 
+def _actor_name(request: Request, provided_name: str = "") -> str:
+    return actor_name_from_request(request, provided_name)
+
+
+def _build_async_session_context(session: dict[str, Any], workspace: dict[str, Any]) -> str:
+    documents = workspace.get("documents", [])[:6]
+    doc_context = "\n".join(
+        f"- {document.get('title', 'Untitled source')} ({document.get('source_type', 'source')})"
+        for document in documents
+    )
+    return "\n\n".join(
+        part
+        for part in [
+            str(session.get("supporting_context", "")).strip(),
+            f"Project summary: {workspace['project'].get('description', '')}".strip(),
+            f"Source materials in scope:\n{doc_context}" if doc_context else "",
+        ]
+        if part
+    )
+
+
+def _seed_async_session_question(session: dict[str, Any], workspace: dict[str, Any], *, actor_name: str = "") -> str:
+    existing_messages = session_store.get_session_messages(int(session["id"]), limit=1)
+    seed_api_key = settings.openai_api_key or WHATSAPP_OPENAI_API_KEY
+    if existing_messages or not seed_api_key:
+        return ""
+    try:
+        seeded_question = agent.chat(
+            api_key=seed_api_key,
+            initiative_name=str(session.get("initiative_name", "") or workspace["project"].get("name", "")),
+            participant_name=str(session.get("participant_name", "") or "SME"),
+            participant_role=str(session.get("participant_role", "") or "product"),
+            topic=str(session.get("topic", "") or workspace["project"].get("name", "")),
+            supporting_context=_build_async_session_context(session, workspace),
+            messages=[{"role": "user", "content": "Begin the interview. Ask the first question only."}],
+        )
+    except Exception:
+        return ""
+    session_store.add_session_message(int(session["id"]), "assistant", seeded_question, actor_name=actor_name)
+    return seeded_question
+
+
+def _resolve_teams_contact(sme_profile: Optional[dict[str, Any]], payload: TeamsInviteRequest) -> tuple[str, dict[str, str]]:
+    teams_upn = payload.teams_upn.strip().lower() or str((sme_profile or {}).get("teams_upn", "")).strip().lower()
+    if teams_upn:
+        return f"teams:upn:{teams_upn}", {"teams_upn": teams_upn}
+    return "", {"teams_upn": teams_upn}
+
+
+async def _deliver_channel_message(session: dict[str, Any], body: str, *, recipient: Optional[dict[str, str]] = None) -> None:
+    channel_type = str(session.get("channel_type") or "").strip()
+    channel_key = str(session.get("channel_key") or "").strip()
+    if not channel_type or not channel_key:
+        return
+    if channel_type == "whatsapp" and TWILIO_ACCOUNT_SID and TWILIO_ACCOUNT_AUTH_TOKEN:
+        try:
+            await send_whatsapp_message(
+                account_sid=TWILIO_ACCOUNT_SID,
+                auth_token=TWILIO_ACCOUNT_AUTH_TOKEN,
+                from_number=TWILIO_WHATSAPP_FROM,
+                to_number=channel_key,
+                body=body[:1500],
+            )
+        except Exception:
+            return
+    if channel_type == "teams" and TEAMS_RELAY_URL:
+        try:
+            await send_teams_message(
+                relay_url=TEAMS_RELAY_URL,
+                channel_key=channel_key,
+                body=body,
+                recipient=recipient,
+            )
+        except Exception:
+            return
+
+
+def _audit_identity_event(request: Request, *, event_type: str, status_code: int, details: Optional[dict[str, object]] = None) -> None:
+    identity = getattr(request.state, "identity", None)
+    if identity is None:
+        return
+    session_store.record_identity_audit_event(
+        provider="microsoft_entra_id",
+        event_type=event_type,
+        actor_name=identity.actor_name,
+        actor_email=identity.email,
+        actor_subject=identity.subject,
+        actor_tenant_id=identity.tenant_id,
+        route=request.url.path,
+        method=request.method,
+        status_code=status_code,
+        details=details,
+    )
+
+
+@app.middleware("http")
+async def enforce_entra_identity(request: Request, call_next):
+    if request.url.path.startswith("/api/") and not is_public_api_path(request.url.path):
+        try:
+            await authenticate_request(request, settings, _entra_validator())
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    response = await call_next(request)
+    if request.url.path.startswith("/api/") and request.method in {"POST", "PATCH", "PUT", "DELETE"}:
+        event_type = "api_mutation" if response.status_code < 400 else "api_mutation_failed"
+        _audit_identity_event(
+            request,
+            event_type=event_type,
+            status_code=response.status_code,
+            details={"path": request.url.path},
+        )
+    return response
+
+
 def _build_artifact_content(artifact_type: str, workspace: dict[str, object], api_key: str) -> str:
+    if artifact_type in {"epics", "epics_stories_ac", "jira_hierarchy_csv", "pm_x_file"}:
+        return build_artifact_content(workspace, artifact_type)
     synthesis_key = api_key.strip() or settings.openai_api_key
     if synthesis_key:
         return agent.synthesize_artifact(
@@ -322,6 +469,8 @@ def _upsert_project_artifact_by_type(
 
 class DiscoverySessionRequest(BaseModel):
     project_id: int
+    session_type: str = "discovery"
+    pre_read_artifact_id: Optional[int] = None
     title: str
     session_timestamp: str = ""
     interaction_mode: str = "async"
@@ -360,6 +509,12 @@ class SessionMessageUpdateRequest(BaseModel):
 class WhatsAppInviteRequest(BaseModel):
     app_base_url: str = ""
     phone: str = ""
+    actor_name: str = ""
+
+
+class TeamsInviteRequest(BaseModel):
+    app_base_url: str = ""
+    teams_upn: str = ""
     actor_name: str = ""
 
 
@@ -442,6 +597,10 @@ class JiraValidateRequest(BaseModel):
     actor_name: str = ""
 
 
+class JiraCreateRequest(BaseModel):
+    actor_name: str = ""
+
+
 class CPRRequest(BaseModel):
     topic: str = ""
     initiative_name: str = ""
@@ -451,6 +610,140 @@ class ContextQueryRequest(BaseModel):
     query: str
     scopes: list[str] = Field(default_factory=list)
     limit: int = 8
+
+
+def _clean_fragment(value: str) -> str:
+    return re.sub(r"\s+", " ", value).strip(" -:\n\t")
+
+
+def _fragment_title(value: str, limit: int = 80) -> str:
+    cleaned = _clean_fragment(value)
+    if not cleaned:
+        return "Captured architect input"
+    sentence = re.split(r"[.;]", cleaned, maxsplit=1)[0].strip()
+    if len(sentence) > limit:
+        sentence = f"{sentence[:limit].rstrip()}..."
+    return sentence
+
+
+def _classify_architect_fragment(fragment: str) -> str:
+    lowered = fragment.lower()
+    if any(keyword in lowered for keyword in ["latency", "performance", "availability", "scalability", "reliability", "throughput", "security", "audit", "observability", "monitor", "logging", "trace", "resilience"]):
+        return "non_functional_requirement"
+    if any(keyword in lowered for keyword in ["depends on", "dependency", "integrat", "upstream", "downstream", "service", "vendor", "api", "queue", "event", "database", "identity service"]):
+        return "dependency"
+    if any(keyword in lowered for keyword in ["risk", "failure", "blocker", "rework", "fragile", "danger", "rollback", "migration risk"]):
+        return "risk"
+    if any(keyword in lowered for keyword in ["edge case", "exception", "fallback", "offline", "retry", "conflict", "duplicate", "partial", "timeout", "when ", "if "]):
+        return "edge_case"
+    if any(keyword in lowered for keyword in ["success", "ready when", "done when", "acceptance", "passes when", "validated when"]):
+        return "success_criterion"
+    if any(keyword in lowered for keyword in ["constraint", "must not", "cannot", "can only", "within", "without", "required to", "limited by", "stay inside", "preserve"]):
+        return "constraint"
+    return "functional_requirement"
+
+
+def _architect_source_artifact(session: dict[str, Any], workspace: dict[str, Any]) -> Optional[dict[str, Any]]:
+    pre_read_id = session.get("pre_read_artifact_id")
+    if pre_read_id:
+        linked = next((artifact for artifact in workspace.get("artifacts", []) if artifact.get("id") == pre_read_id), None)
+        if linked:
+            return linked
+    return next((artifact for artifact in workspace.get("artifacts", []) if artifact.get("artifact_type") == "prd"), None)
+
+
+def _architect_session_context(session: dict[str, Any], workspace: dict[str, Any]) -> str:
+    prd_artifact = _architect_source_artifact(session, workspace)
+    prd_excerpt = ""
+    if prd_artifact and str(prd_artifact.get("content", "")).strip():
+        prd_excerpt = str(prd_artifact["content"]).strip()[:5000]
+    context_parts = [
+        str(session.get("supporting_context", "")).strip(),
+        f"Project summary: {workspace['project'].get('description', '')}".strip(),
+        f"PRD pre-read ({prd_artifact.get('title', 'PRD')}):\n{prd_excerpt}" if prd_excerpt else "",
+        (
+            "Architect session goal: this is a structured input collection meeting, not a passive review. "
+            "Use the PRD as pre-read context and collect technical requirements, non-functional requirements, constraints, dependencies, risks, edge cases, and success criteria."
+            if session.get("session_type") == "architect_input"
+            else ""
+        ),
+    ]
+    return "\n\n".join(part for part in context_parts if part)
+
+
+def _capture_architect_structured_input(session: dict[str, Any], workspace: dict[str, Any], message_content: str) -> None:
+    if session.get("session_type") != "architect_input":
+        return
+    content = message_content.strip()
+    if not content:
+        return
+    fragments = [
+        _clean_fragment(fragment)
+        for fragment in re.split(r"(?:\n{2,}|\n[-*]\s+|(?<=[.!?])\s+)", content)
+    ]
+    fragments = [fragment for fragment in fragments if len(fragment) >= 20]
+    if not fragments:
+        return
+
+    existing_entries = session_store.list_knowledge_entries(int(session["project_id"]))
+    prd_artifact = _architect_source_artifact(session, workspace)
+    provenance_suffix = f" Linked PRD pre-read: {prd_artifact.get('title', 'PRD')}." if prd_artifact else ""
+    captured_functional = False
+    for fragment in fragments:
+        entry_type = _classify_architect_fragment(fragment)
+        title = _fragment_title(fragment)
+        duplicate = next(
+            (
+                entry
+                for entry in existing_entries
+                if entry.get("source_session_id") == session.get("id")
+                and entry.get("entry_type") == entry_type
+                and str(entry.get("title", "")).strip().lower() == title.lower()
+                and str(entry.get("content", "")).strip().lower() == fragment.lower()
+            ),
+            None,
+        )
+        if duplicate:
+            if entry_type == "functional_requirement":
+                captured_functional = True
+            continue
+        session_store.add_knowledge_entry(
+            project_id=int(session["project_id"]),
+            entry_type=entry_type,
+            title=title,
+            content=fragment,
+            source_session_id=int(session["id"]),
+            source_sme_profile_id=session.get("sme_profile_id"),
+            review_status="captured",
+            provenance_note=f"Captured from architect input session.{provenance_suffix}",
+        )
+        if entry_type == "functional_requirement":
+            captured_functional = True
+
+    if not captured_functional:
+        first_fragment = fragments[0]
+        title = _fragment_title(first_fragment)
+        duplicate = next(
+            (
+                entry
+                for entry in existing_entries
+                if entry.get("source_session_id") == session.get("id")
+                and entry.get("entry_type") == "functional_requirement"
+                and str(entry.get("title", "")).strip().lower() == title.lower()
+            ),
+            None,
+        )
+        if not duplicate:
+            session_store.add_knowledge_entry(
+                project_id=int(session["project_id"]),
+                entry_type="functional_requirement",
+                title=title,
+                content=first_fragment,
+                source_session_id=int(session["id"]),
+                source_sme_profile_id=session.get("sme_profile_id"),
+                review_status="captured",
+                provenance_note=f"Captured from architect input session as implementation scope baseline.{provenance_suffix}",
+            )
 
 
 @app.get("/health")
@@ -481,6 +774,18 @@ def config() -> dict[str, object]:
             ]
         },
     }
+
+
+@app.get("/api/auth/session")
+def auth_session(request: Request) -> dict[str, object]:
+    identity = getattr(request.state, "identity", None)
+    _audit_identity_event(request, event_type="identity_session_checked", status_code=200)
+    return {"identity": identity_payload(identity)}
+
+
+@app.get("/api/identity-audit")
+def identity_audit(limit: int = Query(default=50, ge=1, le=500)) -> dict[str, object]:
+    return {"events": session_store.list_identity_audit_events(limit=limit)}
 
 
 @app.post("/api/chat")
@@ -552,22 +857,25 @@ def list_smes() -> dict[str, object]:
 
 
 @app.post("/api/smes")
-def upsert_sme(request: SMEProfileRequest) -> dict[str, object]:
-    if not request.name.strip():
+def upsert_sme(request: Request, payload: SMEProfileRequest) -> dict[str, object]:
+    if not payload.name.strip():
         raise HTTPException(status_code=400, detail="SME name is required.")
-    if not request.organization.strip():
+    if not payload.organization.strip():
         raise HTTPException(status_code=400, detail="Organization is required.")
-    if not request.email.strip():
+    if not payload.email.strip():
         raise HTTPException(status_code=400, detail="Email is required.")
-    if "@" not in request.email:
+    if "@" not in payload.email:
         raise HTTPException(status_code=400, detail="A valid email address is required.")
-    if not request.vertical.strip():
+    if payload.teams_upn.strip() and "@" not in payload.teams_upn:
+        raise HTTPException(status_code=400, detail="Teams sign-in name must be a valid user principal name.")
+    if not payload.vertical.strip():
         raise HTTPException(status_code=400, detail="Vertical is required.")
-    if not request.expertise.strip():
+    if not payload.expertise.strip():
         raise HTTPException(status_code=400, detail="Expertise is required.")
-    payload = request.model_dump()
-    payload["profile_id"] = payload.pop("id", None)
-    profile = session_store.upsert_sme(**payload)
+    data = payload.model_dump()
+    data["profile_id"] = data.pop("id", None)
+    data["actor_name"] = _actor_name(request, payload.actor_name)
+    profile = session_store.upsert_sme(**data)
     return {"profile": profile}
 
 
@@ -593,10 +901,12 @@ def list_projects() -> dict[str, object]:
 
 
 @app.post("/api/projects")
-def upsert_project(request: ProjectRequest) -> dict[str, object]:
-    if not request.name.strip():
+def upsert_project(request: Request, payload: ProjectRequest) -> dict[str, object]:
+    if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Project name is required.")
-    project = session_store.upsert_project(**request.model_dump())
+    data = payload.model_dump()
+    data["actor_name"] = _actor_name(request, payload.actor_name)
+    project = session_store.upsert_project(**data)
     return {"project": project}
 
 
@@ -646,58 +956,60 @@ def list_project_smes(project_id: int) -> dict[str, object]:
 
 
 @app.post("/api/projects/{project_id}/smes")
-def assign_project_sme(project_id: int, request: ProjectSMERequest) -> dict[str, object]:
+def assign_project_sme(project_id: int, request: Request, payload: ProjectSMERequest) -> dict[str, object]:
     if not session_store.get_project(project_id):
         raise HTTPException(status_code=404, detail="Project not found.")
-    if not session_store.get_sme_by_id(request.sme_profile_id):
+    if not session_store.get_sme_by_id(payload.sme_profile_id):
         raise HTTPException(status_code=404, detail="SME not found.")
     profile = session_store.assign_sme_to_project(
         project_id=project_id,
-        sme_profile_id=request.sme_profile_id,
-        scope=request.scope,
-        notes=request.notes,
-        actor_name=request.actor_name,
+        sme_profile_id=payload.sme_profile_id,
+        scope=payload.scope,
+        notes=payload.notes,
+        actor_name=_actor_name(request, payload.actor_name),
     )
     return {"profile": profile}
 
 
 @app.post("/api/projects/{project_id}/documents")
-def add_project_document(project_id: int, request: ProjectDocumentRequest) -> dict[str, object]:
-    if not request.title.strip():
+def add_project_document(project_id: int, request: Request, payload: ProjectDocumentRequest) -> dict[str, object]:
+    if not payload.title.strip():
         raise HTTPException(status_code=400, detail="Document title is required.")
-    if not request.content.strip():
+    if not payload.content.strip():
         raise HTTPException(status_code=400, detail="Document content is required.")
-    if request.document_id:
-        existing = session_store.get_project_document(request.document_id)
+    actor_name = _actor_name(request, payload.actor_name)
+    if payload.document_id:
+        existing = session_store.get_project_document(payload.document_id)
         if not existing or int(existing["project_id"]) != project_id:
             raise HTTPException(status_code=404, detail="Document not found.")
         document = session_store.update_project_document(
-            request.document_id,
-            title=request.title,
-            source_type=request.source_type,
-            content=request.content,
-            reference_link=request.reference_link,
-            external_key=request.external_key,
+            payload.document_id,
+            title=payload.title,
+            source_type=payload.source_type,
+            content=payload.content,
+            reference_link=payload.reference_link,
+            external_key=payload.external_key,
             file_name=existing.get("file_name", ""),
             mime_type=existing.get("mime_type", ""),
             storage_path=existing.get("storage_path", ""),
-            actor_name=request.actor_name,
+            actor_name=actor_name,
         )
     else:
         document = session_store.add_project_document(
             project_id=project_id,
-            title=request.title,
-            source_type=request.source_type,
-            content=request.content,
-            reference_link=request.reference_link,
-            external_key=request.external_key,
-            actor_name=request.actor_name,
+            title=payload.title,
+            source_type=payload.source_type,
+            content=payload.content,
+            reference_link=payload.reference_link,
+            external_key=payload.external_key,
+            actor_name=actor_name,
         )
     return {"document": document}
 
 
 @app.post("/api/projects/{project_id}/documents/upload")
 async def add_uploaded_project_document(
+    request: Request,
     project_id: int,
     file: UploadFile = File(...),
     title: str = Form(""),
@@ -708,6 +1020,7 @@ async def add_uploaded_project_document(
 ) -> dict[str, object]:
     if not session_store.get_project(project_id):
         raise HTTPException(status_code=404, detail="Project not found.")
+    resolved_actor_name = _actor_name(request, actor_name)
     file_name, mime_type, storage_path = _store_upload_file(file)
     document_title = title.strip() or Path(file_name).stem
     document_content = content.strip() or extract_upload_text(file)
@@ -726,7 +1039,7 @@ async def add_uploaded_project_document(
             file_name=file_name,
             mime_type=mime_type,
             storage_path=storage_path,
-            actor_name=actor_name,
+            actor_name=resolved_actor_name,
         )
     else:
         document = session_store.add_project_document(
@@ -737,13 +1050,13 @@ async def add_uploaded_project_document(
             file_name=file_name,
             mime_type=mime_type,
             storage_path=storage_path,
-            actor_name=actor_name,
+            actor_name=resolved_actor_name,
         )
     return {"document": document}
 
 
 @app.post("/api/projects/{project_id}/documents/import-jira")
-async def import_jira_issue_documents(project_id: int, request: JiraImportRequest) -> dict[str, object]:
+async def import_jira_issue_documents(project_id: int, request: Request, payload: JiraImportRequest) -> dict[str, object]:
     project = session_store.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
@@ -752,10 +1065,11 @@ async def import_jira_issue_documents(project_id: int, request: JiraImportReques
     if not (JIRA_BASE_URL and JIRA_EMAIL and JIRA_API_TOKEN):
         raise HTTPException(status_code=400, detail="Jira import is not configured on the server.")
 
-    issue_values = [value.strip() for value in request.issue_values if value.strip()]
+    issue_values = [value.strip() for value in payload.issue_values if value.strip()]
     if not issue_values:
         raise HTTPException(status_code=400, detail="At least one Jira issue key or URL is required.")
 
+    actor_name = _actor_name(request, payload.actor_name)
     imported_documents: list[dict[str, object]] = []
     for issue_value in issue_values:
         try:
@@ -783,7 +1097,7 @@ async def import_jira_issue_documents(project_id: int, request: JiraImportReques
                 file_name=existing.get("file_name", ""),
                 mime_type=existing.get("mime_type", ""),
                 storage_path=existing.get("storage_path", ""),
-                actor_name=request.actor_name,
+                actor_name=actor_name,
             )
         else:
             document = session_store.add_project_document(
@@ -793,7 +1107,7 @@ async def import_jira_issue_documents(project_id: int, request: JiraImportReques
                 content=str(issue_source["content"]),
                 reference_link=str(issue_source["issue_url"]),
                 external_key=str(issue_source["issue_key"]),
-                actor_name=request.actor_name,
+                actor_name=actor_name,
             )
         if document:
             imported_documents.append(document)
@@ -802,26 +1116,27 @@ async def import_jira_issue_documents(project_id: int, request: JiraImportReques
 
 
 @app.post("/api/projects/{project_id}/documents/import-website")
-async def import_website_document(project_id: int, request: WebsiteImportRequest) -> dict[str, object]:
+async def import_website_document(project_id: int, request: Request, payload: WebsiteImportRequest) -> dict[str, object]:
     if not session_store.get_project(project_id):
         raise HTTPException(status_code=404, detail="Project not found.")
     try:
-        website_source = await fetch_website_source(request.url)
+        website_source = await fetch_website_source(payload.url)
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=400, detail=f"Website import failed: {exc.response.status_code} {exc.response.reason_phrase}") from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Website import failed: {exc}") from exc
 
     content = website_source["content"]
-    if request.notes.strip():
-        content = f"{content}\n\nPM notes:\n{request.notes.strip()}"
+    if payload.notes.strip():
+        content = f"{content}\n\nPM notes:\n{payload.notes.strip()}"
 
-    if request.document_id:
-        existing = session_store.get_project_document(request.document_id)
+    actor_name = _actor_name(request, payload.actor_name)
+    if payload.document_id:
+        existing = session_store.get_project_document(payload.document_id)
         if not existing or int(existing["project_id"]) != project_id:
             raise HTTPException(status_code=404, detail="Document not found.")
         document = session_store.update_project_document(
-            request.document_id,
+            payload.document_id,
             title=website_source["title"],
             source_type="website",
             content=content,
@@ -830,7 +1145,7 @@ async def import_website_document(project_id: int, request: WebsiteImportRequest
             file_name=existing.get("file_name", ""),
             mime_type=existing.get("mime_type", ""),
             storage_path=existing.get("storage_path", ""),
-            actor_name=request.actor_name,
+            actor_name=actor_name,
         )
     else:
         document = session_store.add_project_document(
@@ -840,13 +1155,13 @@ async def import_website_document(project_id: int, request: WebsiteImportRequest
             content=content,
             reference_link=website_source["url"],
             external_key=website_source["url"],
-            actor_name=request.actor_name,
+            actor_name=actor_name,
         )
     return {"document": document}
 
 
 @app.post("/api/documents/{document_id}/refresh-jira")
-async def refresh_jira_issue_document(document_id: int, request: JiraImportRequest) -> dict[str, object]:
+async def refresh_jira_issue_document(document_id: int, request: Request, payload: JiraImportRequest) -> dict[str, object]:
     document = session_store.get_project_document(document_id)
     if not document:
         raise HTTPException(status_code=404, detail="Document not found.")
@@ -882,7 +1197,7 @@ async def refresh_jira_issue_document(document_id: int, request: JiraImportReque
         file_name=document.get("file_name", ""),
         mime_type=document.get("mime_type", ""),
         storage_path=document.get("storage_path", ""),
-        actor_name=request.actor_name,
+        actor_name=_actor_name(request, payload.actor_name),
     )
     return {"document": updated}
 
@@ -916,10 +1231,12 @@ def get_project_document_file(document_id: int):
 
 
 @app.post("/api/sessions")
-def upsert_discovery_session(request: DiscoverySessionRequest) -> dict[str, object]:
-    if not session_store.get_project(request.project_id):
+def upsert_discovery_session(request: Request, payload: DiscoverySessionRequest) -> dict[str, object]:
+    if not session_store.get_project(payload.project_id):
         raise HTTPException(status_code=404, detail="Project not found.")
-    session = session_store.upsert_discovery_session(**request.model_dump())
+    data = payload.model_dump()
+    data["actor_name"] = _actor_name(request, payload.actor_name)
+    session = session_store.upsert_discovery_session(**data)
     return {"session": session}
 
 
@@ -932,12 +1249,13 @@ def get_discovery_session(session_id: int) -> dict[str, object]:
 
 
 @app.post("/api/sessions/{session_id}/interview")
-async def continue_session_interview(session_id: int, request: SessionInterviewRequest) -> dict[str, object]:
+async def continue_session_interview(session_id: int, request: Request, payload: SessionInterviewRequest) -> dict[str, object]:
     session = session_store.get_discovery_session_detail(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found.")
 
-    api_key = request.api_key.strip() or settings.openai_api_key
+    actor_name = _actor_name(request, payload.actor_name)
+    api_key = payload.api_key.strip() or settings.openai_api_key
     if not api_key:
         raise HTTPException(status_code=400, detail="OpenAI API key is not configured.")
 
@@ -946,10 +1264,10 @@ async def continue_session_interview(session_id: int, request: SessionInterviewR
         raise HTTPException(status_code=404, detail="Project not found.")
 
     history = list(session.get("messages", []))
-    prompt = request.control_prompt.strip() or request.message.strip() or "Begin the interview. Ask the first question only."
-    if request.message.strip():
-        session_store.add_session_message(session_id, "user", request.message.strip(), actor_name=request.actor_name)
-        history.append({"role": "user", "content": request.message.strip()})
+    prompt = payload.control_prompt.strip() or payload.message.strip() or "Begin the interview. Ask the first question only."
+    if payload.message.strip():
+        session_store.add_session_message(session_id, "user", payload.message.strip(), actor_name=actor_name)
+        history.append({"role": "user", "content": payload.message.strip()})
 
     documents = workspace.get("documents", [])[:6]
     doc_context = "\n".join(
@@ -959,8 +1277,7 @@ async def continue_session_interview(session_id: int, request: SessionInterviewR
     enhanced_context = "\n\n".join(
         part
         for part in [
-            str(session.get("supporting_context", "")).strip(),
-            f"Project summary: {workspace['project'].get('description', '')}".strip(),
+            _architect_session_context(session, workspace),
             f"Source materials in scope:\n{doc_context}" if doc_context else "",
         ]
         if part
@@ -974,47 +1291,47 @@ async def continue_session_interview(session_id: int, request: SessionInterviewR
             participant_role=str(session.get("participant_role", "") or "product"),
             topic=str(session.get("topic", "") or workspace["project"].get("name", "")),
             supporting_context=enhanced_context,
-            messages=history + ([] if request.message.strip() else [{"role": "user", "content": prompt}]),
+            messages=history + ([] if payload.message.strip() else [{"role": "user", "content": prompt}]),
         )
     except Exception as exc:  # pragma: no cover
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    session_store.add_session_message(session_id, "assistant", reply, actor_name=request.actor_name)
-    if session.get("channel_type") == "whatsapp" and session.get("channel_key") and TWILIO_ACCOUNT_SID and TWILIO_ACCOUNT_AUTH_TOKEN:
-        try:
-            await send_whatsapp_message(
-                account_sid=TWILIO_ACCOUNT_SID,
-                auth_token=TWILIO_ACCOUNT_AUTH_TOKEN,
-                from_number=TWILIO_WHATSAPP_FROM,
-                to_number=str(session["channel_key"]),
-                body=reply[:1500],
-            )
-        except Exception:
-            pass
+    if payload.message.strip():
+        _capture_architect_structured_input(session, workspace, payload.message.strip())
+    session_store.add_session_message(session_id, "assistant", reply, actor_name=actor_name)
+    await _deliver_channel_message(session, reply)
     updated = session_store.get_discovery_session_detail(session_id)
     return {"session": updated, "reply": reply}
 
 
 @app.post("/api/sessions/{session_id}/messages")
-def add_discovery_session_message(session_id: int, request: SessionMessageRequest) -> dict[str, object]:
+def add_discovery_session_message(session_id: int, request: Request, payload: SessionMessageRequest) -> dict[str, object]:
     session = session_store.get_discovery_session_detail(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found.")
-    if not request.content.strip():
+    if not payload.content.strip():
         raise HTTPException(status_code=400, detail="Message content is required.")
-    session_store.add_session_message(session_id, request.role, request.content.strip(), actor_name=request.actor_name)
+    session_store.add_session_message(session_id, payload.role, payload.content.strip(), actor_name=_actor_name(request, payload.actor_name))
+    if payload.role == "user":
+        workspace = session_store.project_workspace(int(session["project_id"]))
+        if workspace:
+            _capture_architect_structured_input(session, workspace, payload.content.strip())
     updated = session_store.get_discovery_session_detail(session_id)
     return {"session": updated}
 
 
 @app.patch("/api/session-messages/{message_id}")
-def update_discovery_session_message(message_id: int, request: SessionMessageUpdateRequest) -> dict[str, object]:
-    if not request.content.strip():
+def update_discovery_session_message(message_id: int, request: Request, payload: SessionMessageUpdateRequest) -> dict[str, object]:
+    if not payload.content.strip():
         raise HTTPException(status_code=400, detail="Message content is required.")
-    message = session_store.update_session_message(message_id, content=request.content.strip(), actor_name=request.actor_name)
+    message = session_store.update_session_message(message_id, content=payload.content.strip(), actor_name=_actor_name(request, payload.actor_name))
     if not message:
         raise HTTPException(status_code=404, detail="Session message not found.")
     session = session_store.get_discovery_session_detail(int(message["session_id"]))
+    if session and message.get("role") == "user":
+        workspace = session_store.project_workspace(int(session["project_id"]))
+        if workspace:
+            _capture_architect_structured_input(session, workspace, payload.content.strip())
     return {"session": session}
 
 
@@ -1078,37 +1395,7 @@ async def invite_session_to_whatsapp(session_id: int, request: WhatsAppInviteReq
     invite_lines.append("Reply here in plain language to begin. Send pause or resume at any time. Send help for commands.")
     if session_url:
         invite_lines.append(f"Reference link: {session_url}")
-    seeded_question = ""
-    existing_messages = session_store.get_session_messages(int(updated["id"]), limit=1)
-    if not existing_messages:
-        documents = workspace.get("documents", [])[:6]
-        doc_context = "\n".join(
-            f"- {document.get('title', 'Untitled source')} ({document.get('source_type', 'source')})"
-            for document in documents
-        )
-        enhanced_context = "\n\n".join(
-            part
-            for part in [
-                str(updated.get("supporting_context", "")).strip(),
-                f"Project summary: {workspace['project'].get('description', '')}".strip(),
-                f"Source materials in scope:\n{doc_context}" if doc_context else "",
-            ]
-            if part
-        )
-        if settings.openai_api_key:
-            try:
-                seeded_question = agent.chat(
-                    api_key=settings.openai_api_key,
-                    initiative_name=str(updated.get("initiative_name", "") or workspace["project"].get("name", "")),
-                    participant_name=str(updated.get("participant_name", "") or "SME"),
-                    participant_role=str(updated.get("participant_role", "") or "product"),
-                    topic=str(updated.get("topic", "") or workspace["project"].get("name", "")),
-                    supporting_context=enhanced_context,
-                    messages=[{"role": "user", "content": "Begin the interview. Ask the first question only."}],
-                )
-                session_store.add_session_message(int(updated["id"]), "assistant", seeded_question, actor_name=request.actor_name)
-            except Exception:
-                seeded_question = ""
+    seeded_question = _seed_async_session_question(updated, workspace, actor_name=request.actor_name)
     if seeded_question:
         invite_lines.extend(["", "First question:", seeded_question])
     try:
@@ -1137,6 +1424,85 @@ async def invite_session_to_whatsapp(session_id: int, request: WhatsAppInviteReq
     }
 
 
+@app.post("/api/sessions/{session_id}/teams/invite")
+async def invite_session_to_teams(session_id: int, request: TeamsInviteRequest) -> dict[str, object]:
+    session = session_store.get_discovery_session_detail(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    if session.get("interaction_mode") != "async":
+        raise HTTPException(status_code=400, detail="Teams is only supported for async sessions.")
+    workspace = session_store.project_workspace(int(session["project_id"]))
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if not TEAMS_RELAY_URL:
+        raise HTTPException(status_code=400, detail="Teams messaging is not configured on the server.")
+
+    sme_profile = (
+        session_store.get_sme_by_id(int(session["sme_profile_id"]))
+        if session.get("sme_profile_id")
+        else None
+    )
+    channel_key, recipient = _resolve_teams_contact(sme_profile, request)
+    if not channel_key:
+        raise HTTPException(status_code=400, detail="The selected SME needs a Teams sign-in name before you can send an invite.")
+
+    app_base_url = request.app_base_url.strip().rstrip("/")
+    session_url = f"{app_base_url}/?project={session['project_id']}&session={session_id}" if app_base_url else ""
+    updated = session_store.upsert_discovery_session(
+        project_id=int(session["project_id"]),
+        session_id=int(session["id"]),
+        sme_profile_id=session.get("sme_profile_id"),
+        title=str(session.get("title", "Discovery Session")),
+        session_timestamp=str(session.get("session_timestamp", "") or ""),
+        interaction_mode="async",
+        channel_type="teams",
+        channel_key=channel_key,
+        status="in_progress",
+        summary=str(session.get("summary", "") or ""),
+        participant_name=str(session.get("participant_name", "") or (sme_profile or {}).get("name", "")),
+        participant_role=str(session.get("participant_role", "") or (sme_profile or {}).get("role_mode", "product")),
+        initiative_name=str(session.get("initiative_name", "") or workspace["project"].get("name", "")),
+        topic=str(session.get("topic", "") or ""),
+        supporting_context=str(session.get("supporting_context", "") or ""),
+        actor_name=request.actor_name,
+    )
+    invite_lines = [
+        f"Expert Agent invited you to an async discovery interview for {workspace['project'].get('name', 'this project')}.",
+        f"Session: {updated.get('title', 'Discovery session')}",
+    ]
+    if updated.get("topic"):
+        invite_lines.append(f"Topic: {updated['topic']}")
+    invite_lines.append("Reply in this Teams chat in plain language to begin. Send pause or resume at any time. Send help for commands.")
+    if session_url:
+        invite_lines.append(f"Reference link: {session_url}")
+    seeded_question = _seed_async_session_question(updated, workspace, actor_name=request.actor_name)
+    if seeded_question:
+        invite_lines.extend(["", "First question:", seeded_question])
+
+    try:
+        delivery = await send_teams_message(
+            relay_url=TEAMS_RELAY_URL,
+            channel_key=channel_key,
+            body="\n".join(invite_lines),
+            recipient=recipient,
+        )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=400, detail=f"Teams invite failed: {exc.response.text}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Teams invite failed: {exc}") from exc
+
+    refreshed = session_store.get_discovery_session_detail(session_id)
+    return {
+        "session": refreshed,
+        "invite": {
+            "channel_key": channel_key,
+            "session_url": session_url,
+            "status": str(delivery.get("status", "")),
+            "message_id": str(delivery.get("message_id", delivery.get("id", ""))),
+        },
+    }
+
+
 @app.delete("/api/sessions/{session_id}")
 def delete_discovery_session(session_id: int) -> dict[str, object]:
     if not session_store.get_discovery_session_detail(session_id):
@@ -1155,12 +1521,14 @@ def add_knowledge_entry(request: KnowledgeEntryRequest) -> dict[str, object]:
 
 
 @app.post("/api/artifacts")
-def add_artifact(request: ArtifactRequest) -> dict[str, object]:
-    if not session_store.get_project(request.project_id):
+def add_artifact(request: Request, payload: ArtifactRequest) -> dict[str, object]:
+    if not session_store.get_project(payload.project_id):
         raise HTTPException(status_code=404, detail="Project not found.")
-    if not request.title.strip():
+    if not payload.title.strip():
         raise HTTPException(status_code=400, detail="Artifact title is required.")
-    artifact = session_store.add_project_artifact(**request.model_dump())
+    data = payload.model_dump()
+    data["actor_name"] = _actor_name(request, payload.actor_name)
+    artifact = session_store.add_project_artifact(**data)
     return {"artifact": artifact}
 
 
@@ -1172,7 +1540,7 @@ def delete_artifact(artifact_id: int) -> dict[str, object]:
 
 
 @app.post("/api/artifacts/{artifact_id}/refresh")
-def refresh_artifact(artifact_id: int, request: ArtifactRefreshRequest) -> dict[str, object]:
+def refresh_artifact(artifact_id: int, request: Request, payload: ArtifactRefreshRequest) -> dict[str, object]:
     artifact = session_store.get_project_artifact(artifact_id)
     if not artifact:
         raise HTTPException(status_code=404, detail="Artifact not found.")
@@ -1180,17 +1548,19 @@ def refresh_artifact(artifact_id: int, request: ArtifactRefreshRequest) -> dict[
     workspace = session_store.project_workspace(artifact["project_id"])
     if not workspace:
         raise HTTPException(status_code=404, detail="Project not found.")
+    if artifact["artifact_type"] == "jira_hierarchy_csv" and not str(workspace["project"].get("jira_project_key", "")).strip():
+        raise HTTPException(status_code=400, detail="A Jira Project Key is required before generating Jira hierarchy CSV output.")
 
-    content = _build_artifact_content(artifact["artifact_type"], workspace, request.api_key)
+    content = _build_artifact_content(artifact["artifact_type"], workspace, payload.api_key)
     updated = session_store.update_project_artifact(
         artifact_id,
         content=content,
         review_status="needs_review",
         generation_status="current",
-        refresh_note=request.refresh_note,
-        target_url=request.target_url,
+        refresh_note=payload.refresh_note,
+        target_url=payload.target_url,
         mark_generated=True,
-        actor_name=request.actor_name,
+        actor_name=_actor_name(request, payload.actor_name),
     )
     return {"artifact": updated}
 
@@ -1287,29 +1657,29 @@ async def publish_artifact_confluence(artifact_id: int, request: ConfluencePubli
 
 
 @app.post("/api/artifacts/{artifact_id}/target-url")
-def save_artifact_target_url(artifact_id: int, request: ArtifactTargetUrlRequest) -> dict[str, object]:
+def save_artifact_target_url(artifact_id: int, request: Request, payload: ArtifactTargetUrlRequest) -> dict[str, object]:
     artifact = session_store.get_project_artifact(artifact_id)
     if not artifact:
         raise HTTPException(status_code=404, detail="Artifact not found.")
     updated = session_store.update_project_artifact(
         artifact_id,
-        target_url=request.target_url,
-        actor_name=request.actor_name,
+        target_url=payload.target_url,
+        actor_name=_actor_name(request, payload.actor_name),
     )
     return {"artifact": updated}
 
 
 @app.post("/api/artifacts/{artifact_id}/review")
-def review_artifact(artifact_id: int, request: ArtifactReviewRequest) -> dict[str, object]:
+def review_artifact(artifact_id: int, request: Request, payload: ArtifactReviewRequest) -> dict[str, object]:
     artifact = session_store.get_project_artifact(artifact_id)
     if not artifact:
         raise HTTPException(status_code=404, detail="Artifact not found.")
 
     updated = session_store.update_project_artifact(
         artifact_id,
-        review_status=request.review_status,
-        refresh_note=request.refresh_note,
-        actor_name=request.actor_name,
+        review_status=payload.review_status,
+        refresh_note=payload.refresh_note,
+        actor_name=_actor_name(request, payload.actor_name),
     )
     return {"artifact": updated}
 
@@ -1350,6 +1720,7 @@ def generate_decomposition(project_id: int, request: DecompositionRequest) -> di
     artifact_titles = {
         "epics": "Epics",
         "epics_stories_ac": "Epics + stories + AC",
+        "jira_hierarchy_csv": "Jira hierarchy CSV",
     }
     existing = {
         artifact["artifact_type"]: artifact
@@ -1513,6 +1884,82 @@ async def validate_project_jpd_target(project_id: int, request: JiraValidateRequ
         raise HTTPException(status_code=400, detail=f"Jira validation failed: {exc}") from exc
 
 
+@app.post("/api/artifacts/{artifact_id}/create-jira")
+async def create_jira_issues_from_artifact(artifact_id: int, request: JiraCreateRequest) -> dict[str, object]:
+    artifact = session_store.get_project_artifact(artifact_id)
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Artifact not found.")
+    if artifact["artifact_type"] != "jira_hierarchy_csv":
+        raise HTTPException(status_code=400, detail="Direct Jira creation is only supported from the Jira hierarchy CSV artifact.")
+    if not JIRA_BASE_URL or not JIRA_EMAIL or not JIRA_API_TOKEN:
+        raise HTTPException(status_code=400, detail="Jira direct-create is not configured on the server.")
+    csv_text = str(artifact.get("content") or "").strip()
+    if not csv_text:
+        raise HTTPException(status_code=400, detail="Refresh the Jira hierarchy CSV artifact before creating issues in Jira.")
+    try:
+        created = await create_issues_from_jira_hierarchy_csv(
+            base_url=JIRA_BASE_URL,
+            cloud_id=JIRA_CLOUD_ID,
+            email=JIRA_EMAIL,
+            api_token=JIRA_API_TOKEN,
+            csv_text=csv_text,
+        )
+        initiative_issue = next(
+            (issue for issue in created.get("issues", []) if str(issue.get("issue_type", "")).strip().lower() == "initiative"),
+            None,
+        )
+        initiative_url = str((initiative_issue or {}).get("issue_url", "")).strip()
+        session_store.update_project_artifact(
+            artifact_id,
+            refresh_note="Created issues directly in Jira from the Jira hierarchy CSV artifact.",
+            target_url=initiative_url,
+            actor_name=request.actor_name,
+        )
+        return created
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=400, detail=f"Jira direct-create failed: {exc.response.text}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Jira direct-create failed: {exc}") from exc
+
+
+@app.post("/api/feedback/submit")
+async def submit_feedback(request: Request, payload: FeedbackSubmitRequest) -> dict[str, object]:
+    identity = getattr(request.state, "identity", None)
+    actor_name = _actor_name(request, payload.actor_name)
+    actor_email = str(getattr(identity, "email", "") or "").strip() if identity is not None else ""
+    if not actor_email:
+        actor_email = payload.actor_email.strip()
+
+    if not JIRA_BASE_URL or not JIRA_EMAIL or not JIRA_API_TOKEN:
+        raise HTTPException(status_code=400, detail="Jira is not configured on the server.")
+
+    try:
+        return await submit_feedback_request_to_jira(
+            base_url=JIRA_BASE_URL,
+            cloud_id=JIRA_CLOUD_ID,
+            email=JIRA_EMAIL,
+            api_token=JIRA_API_TOKEN,
+            service_desk_id=FEEDBACK_SERVICE_DESK_ID,
+            request_type_id=FEEDBACK_REQUEST_TYPE_ID,
+            actor_name=actor_name,
+            actor_email=actor_email,
+            summary=payload.summary,
+            description_text=payload.details,
+            issue_type=payload.issue_type,
+            app_version=settings.app_version,
+            location_name="Web App",
+        )
+    except httpx.HTTPStatusError as exc:
+        detail = exc.response.text.strip() or str(exc)
+        raise HTTPException(status_code=400, detail=f"Feedback submission failed: {detail}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Feedback submission failed: {exc}") from exc
+
+
 @app.post("/api/extract")
 async def extract(
     api_key: str = Form(""),
@@ -1553,6 +2000,19 @@ async def whatsapp_webhook(request: Request) -> Response:
         twilio_auth_token=TWILIO_AUTH_TOKEN,
         twilio_account_sid=TWILIO_ACCOUNT_SID,
         twilio_account_auth_token=TWILIO_ACCOUNT_AUTH_TOKEN,
+        history_limit=WHATSAPP_HISTORY_LIMIT,
+    )
+
+
+@app.post("/webhooks/teams/messages")
+async def teams_webhook(request: Request) -> Response:
+    return await handle_teams_webhook(
+        request=request,
+        session_store=session_store,
+        agent=agent,
+        openai_api_key=WHATSAPP_OPENAI_API_KEY,
+        teams_webhook_secret=TEAMS_WEBHOOK_SECRET,
+        teams_relay_url=TEAMS_RELAY_URL,
         history_limit=WHATSAPP_HISTORY_LIMIT,
     )
 

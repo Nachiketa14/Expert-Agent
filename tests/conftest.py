@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app import main
+from app.config import RuntimeSettings
 from app.session_store import SessionStore
 
 
@@ -20,6 +21,21 @@ from app.session_store import SessionStore
 def isolated_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SessionStore:
     store = SessionStore(tmp_path / "test_sessions.db")
     monkeypatch.setattr(main, "session_store", store)
+    monkeypatch.setattr(
+        main,
+        "settings",
+        RuntimeSettings(
+            openai_api_key="",
+            twilio_auth_token="",
+            twilio_account_sid="",
+            twilio_account_auth_token="",
+            teams_relay_url="",
+            teams_webhook_secret="",
+            whatsapp_history_limit=18,
+            frontend_dist_dir=main.settings.frontend_dist_dir,
+            frontend_index_file=main.settings.frontend_index_file,
+        ),
+    )
     return store
 
 

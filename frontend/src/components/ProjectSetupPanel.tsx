@@ -1,6 +1,7 @@
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined'
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -15,7 +16,9 @@ import {
   Typography,
 } from '@mui/material'
 
-import { customerOrganizationOptions, projectTypeOptions, verticalOptions, type Project } from '../types'
+import { FieldExample } from './help/FieldExample'
+import { HelpPopover } from './help/HelpPopover'
+import { customerOrganizationOptions, operatingAreaOptions, projectTypeOptions, verticalOptions, type Project } from '../types'
 
 type ProjectSetupPanelProps = {
   workspaceProjectName?: string
@@ -23,15 +26,18 @@ type ProjectSetupPanelProps = {
   isCreatingProject: boolean
   projectName: string
   projectType: Project['project_type']
+  projectJiraProjectKey: string
   projectDescription: string
+  projectNovelFeatures: string
+  projectPotentialLaterPhaseFeatures: string
   projectCreator: string
   projectCollaborators: string
-  projectPlanId: string
-  projectConfluencePageUrl: string
   platformContext: string
   projectOrganizations: string[]
   projectOrganizationOther: string
   projectVerticals: string[]
+  projectOperatingAreas: string[]
+  primaryOperatingArea: string
   projectDirty: boolean
   savingProject: boolean
   onStartNewProject: () => void
@@ -39,21 +45,23 @@ type ProjectSetupPanelProps = {
   onExitEdit: () => void
   onChangeProjectName: (value: string) => void
   onChangeProjectType: (value: Project['project_type']) => void
+  onChangeProjectJiraProjectKey: (value: string) => void
   onChangeProjectDescription: (value: string) => void
+  onChangeProjectNovelFeatures: (value: string) => void
+  onChangeProjectPotentialLaterPhaseFeatures: (value: string) => void
   onChangeProjectCreator: (value: string) => void
   onChangeProjectCollaborators: (value: string) => void
-  onChangeProjectPlanId: (value: string) => void
-  onChangeProjectConfluencePageUrl: (value: string) => void
   onChangePlatformContext: (value: string) => void
   onChangeProjectOrganizations: (value: string[]) => void
   onChangeProjectOrganizationOther: (value: string) => void
   onChangeProjectVertical: (value: string) => void
+  onChangeProjectOperatingAreas: (value: string[]) => void
+  onChangePrimaryOperatingArea: (value: string) => void
   onSaveProject: () => void
   onDeleteProject: () => void
 }
 
 export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
-  const projectTitle = props.isCreatingProject ? 'Create new project' : props.workspaceProjectName || props.projectName || 'Edit project'
   const validOrganizationSet = new Set<string>(customerOrganizationOptions)
   const invalidOrganizations = props.projectOrganizations.filter((organization) => !validOrganizationSet.has(organization))
 
@@ -61,20 +69,37 @@ export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
     props.onChangeProjectOrganizations(props.projectOrganizations.filter((organization) => organization !== organizationToRemove))
   }
 
+  function removeOperatingArea(areaToRemove: string) {
+    props.onChangeProjectOperatingAreas(props.projectOperatingAreas.filter((area) => area !== areaToRemove))
+  }
+
   return (
     <Box className="workspace-panel">
-      <Box className="panel-heading">
-        <Box>
-          <Typography variant="h4">{projectTitle}</Typography>
-          {props.isCreatingProject ? (
+      {props.isCreatingProject ? (
+        <Box className="panel-heading">
+          <Box>
+            <Typography variant="h4">Create new project</Typography>
             <Typography className="panel-note">Set up the project summary, ownership, and linked references before you start sessions.</Typography>
-          ) : null}
+          </Box>
         </Box>
-      </Box>
+      ) : null}
 
       <Card className="setup-card" elevation={0}>
         <CardContent className="setup-form">
-          <Typography className="eyebrow">Project details</Typography>
+          <Stack direction="row" spacing={0.75} alignItems="center">
+            <Typography className="eyebrow">Project details</Typography>
+            <HelpPopover
+              title="Project setup"
+              body="Use this screen to define the project identity, business framing, and operating context before you start discovery work."
+              bullets={[
+                'Project type changes what outputs and publish actions the app supports.',
+                'Jira Project Key is used to generate the Jira hierarchy CSV for Initiative, Epic, and Story import.',
+                'Summary should describe the change or problem, who it affects, and why it matters now, not the full solution design.',
+                'Business context captures the platform assumptions, terminology, and constraints the agent should stay grounded in.',
+                'Novel features should focus attention on the real delta, while later-phase features keep future ideas visible without expanding the current scope.',
+              ]}
+            />
+          </Stack>
           <FormControl fullWidth>
             <InputLabel id="setup-project-type-label">Project type</InputLabel>
             <Select
@@ -92,12 +117,49 @@ export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
           </FormControl>
           <TextField label="Project name" value={props.projectName} onChange={(event) => props.onChangeProjectName(event.target.value)} fullWidth />
           <TextField
+            label="Jira Project Key"
+            helperText="Required for Jira hierarchy CSV generation. The export uses this key and placeholder Issue Id values for Jira import."
+            value={props.projectJiraProjectKey}
+            onChange={(event) => props.onChangeProjectJiraProjectKey(event.target.value.toUpperCase())}
+            fullWidth
+          />
+          <TextField
             label="Summary"
             value={props.projectDescription}
             onChange={(event) => props.onChangeProjectDescription(event.target.value)}
             multiline
             minRows={4}
             fullWidth
+          />
+          <TextField
+            label="Novel features"
+            helperText="Call out what is genuinely new, unique, or non-standard in this project so the agent and reviewers can focus on the delta."
+            value={props.projectNovelFeatures}
+            onChange={(event) => props.onChangeProjectNovelFeatures(event.target.value)}
+            multiline
+            minRows={4}
+            fullWidth
+          />
+          <TextField
+            label="Potential Later Phase Features"
+            helperText="Capture worthwhile future additions that are not part of the current phase so they are visible without polluting the core scope."
+            value={props.projectPotentialLaterPhaseFeatures}
+            onChange={(event) => props.onChangeProjectPotentialLaterPhaseFeatures(event.target.value)}
+            multiline
+            minRows={4}
+            fullWidth
+          />
+          <FieldExample
+            label="View summary example"
+            example={`Add racetrack bets to Perfect Payout Roulette so operators can support neighbours, tiers, and voisins workflows without manual workaround handling in live play.`}
+          />
+          <FieldExample
+            label="View novel features example"
+            example={`Introduces racetrack bet handling directly in the live roulette workflow.\nRequires non-standard validation for neighbours, tiers, and voisins selections.\nNeeds operator-visible handling that matches existing table-game patterns without creating a separate flow.`}
+          />
+          <FieldExample
+            label="View later phase example"
+            example={`Add analytics for racetrack bet selection trends.\nSupport configurable property-level racetrack presets.\nConsider training aids or guided prompts for infrequent operators in a later release.`}
           />
           <TextField label="Creator" value={props.projectCreator} onChange={(event) => props.onChangeProjectCreator(event.target.value)} fullWidth />
           <TextField
@@ -107,22 +169,6 @@ export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
             placeholder="Comma-separated names"
             fullWidth
           />
-          <TextField
-            label={props.projectType === 'change_request_discovery' ? 'PLAN' : 'Plan ID or URL'}
-            value={props.projectPlanId}
-            onChange={(event) => props.onChangeProjectPlanId(event.target.value)}
-            helperText={props.projectType === 'change_request_discovery' ? 'Use the Jira Product Discovery issue key or URL you want this project to publish to.' : undefined}
-            fullWidth
-          />
-          {!props.isCreatingProject && props.projectType === 'full_discovery' ? (
-            <TextField
-              label="Confluence destination URL"
-              value={props.projectConfluencePageUrl}
-              onChange={(event) => props.onChangeProjectConfluencePageUrl(event.target.value)}
-              helperText="Parent page or folder URL for creating the PRD page on first publish."
-              fullWidth
-            />
-          ) : null}
           <FormControl fullWidth>
             <InputLabel id="setup-project-organizations-label">Organizations</InputLabel>
             <Select
@@ -174,6 +220,54 @@ export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
               ))}
             </Select>
           </FormControl>
+          <FormControl fullWidth>
+            <InputLabel id="setup-project-operating-areas-label">Operating areas impacted</InputLabel>
+            <Select
+              labelId="setup-project-operating-areas-label"
+              label="Operating areas impacted"
+              multiple
+              value={props.projectOperatingAreas}
+              onChange={(event) => props.onChangeProjectOperatingAreas(event.target.value as string[])}
+              renderValue={(selected) => (selected as string[]).join(', ')}
+            >
+              {operatingAreaOptions.map((option) => (
+                <MenuItem key={option} value={option}>
+                  {option}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          {props.projectOperatingAreas.length > 0 ? (
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+              {props.projectOperatingAreas.map((area) => (
+                <Chip
+                  key={area}
+                  label={area === props.primaryOperatingArea ? `${area} · Primary` : area}
+                  onDelete={() => removeOperatingArea(area)}
+                  color={area === props.primaryOperatingArea ? 'primary' : 'default'}
+                  variant="outlined"
+                />
+              ))}
+            </Stack>
+          ) : null}
+          <FormControl fullWidth disabled={props.projectOperatingAreas.length === 0}>
+            <InputLabel id="setup-project-primary-operating-area-label">Primary operating area</InputLabel>
+            <Select
+              labelId="setup-project-primary-operating-area-label"
+              label="Primary operating area"
+              value={props.primaryOperatingArea}
+              onChange={(event) => props.onChangePrimaryOperatingArea(String(event.target.value))}
+            >
+              {props.projectOperatingAreas.map((area) => (
+                <MenuItem key={area} value={area}>
+                  {area}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <Alert severity="info">
+            If IDs or terms differ across Perfect Pay, CMS, BI, or local operating language, the agent should flag those inconsistencies for SME review during discovery.
+          </Alert>
           <TextField
             label="Business context and constraints"
             helperText="Use this for the operating context, business rules, or constraints the project should stay grounded in."
@@ -182,6 +276,10 @@ export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
             multiline
             minRows={5}
             fullWidth
+          />
+          <FieldExample
+            label="View business context example"
+            example={`Stay aligned to current Perfect Payout Roulette operator workflow. Existing audit and reporting patterns remain unless explicitly changed. Focus discovery on the racetrack-bet delta, not a full redesign of roulette operations.`}
           />
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
             <Button

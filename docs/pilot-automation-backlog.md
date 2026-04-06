@@ -320,7 +320,7 @@ These items should follow pilot feedback rather than delay it.
   - artifact review
   - testing package generation
 
-### BA-021 Output quality heuristics
+### BA-022 Output quality heuristics
 
 - Goal: Add stronger automated checks for output quality without replacing human review.
 - Scope:
@@ -328,6 +328,32 @@ These items should follow pilot feedback rather than delay it.
   - missing actor/action/outcome patterns
   - likely ambiguity markers
   - missing traceability signals
+
+### BA-023 SME persona library and persona-aware interviewing
+
+- Goal: Let the agent use reusable SME personas to focus interviews on the right domain and avoid irrelevant questioning.
+- Scope:
+  - reusable SME persona templates
+  - project-level SME profiles grounded in persona defaults
+  - persona-aware question selection and domain scoping
+  - suppression of out-of-scope questions for the wrong SME
+  - recommendation to involve a different SME when a gap falls outside current expertise
+- Persona parameters:
+  - persona name
+  - role / title
+  - team
+  - organization
+  - vertical
+  - expertise domains
+  - operational scope
+  - systems touched
+  - workflows owned
+  - controls / approvals / overrides known
+  - reporting / audit responsibilities
+  - permissions context
+  - common pain points
+  - out-of-scope areas
+  - preferred terminology / vocabulary
 
 ## Suggested execution order
 

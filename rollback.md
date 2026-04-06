@@ -133,3 +133,23 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - pilot hardening, audit trail, and live workflow coverage
 - Commit: `35cc4f3`
 - Notes: Automatic CPR checkpoint.
+
+## 2026-04-03 13:58
+
+- Title: CPR checkpoint - jira persistence, jira export flows, and workspace guidance
+- Commit: `5a8aff5`
+- Notes: Automatic CPR checkpoint.
+- Rollback: `git revert 5a8aff5`
+
+## 2026-04-04 21:45
+
+- Title: CPR checkpoint - global feedback submission flow and Jira UAT routing
+- Notes: Added a global Submit feedback entry point, direct Jira Service Management submission, and cleaned the feedback modal workflow/content.
+- Rollback: `git revert HEAD`
+
+## 2026-04-06 08:08
+
+- Title: CPR checkpoint - PM X-file generation and Teams relay scaffold
+- Commit: `8b25e28`
+- Notes: Added PM X-file artifact generation and rubric support, expanded decomposition and output coverage, and introduced a local Teams relay scaffold for message flow development.
+- Rollback: `git revert HEAD`
