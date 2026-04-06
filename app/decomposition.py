@@ -100,6 +100,8 @@ def _acceptance_criteria_for_story(
     ]
     if entry.get("content"):
         criteria.append(f"The delivered behavior reflects this scope detail: {entry['content'].strip()}")
+    if entry.get("source_title"):
+        criteria.append(f"Source evidence captured from {entry['source_title'].strip()}.")
 
     for source_entries, prefix in (
         (rule_entries[index:index + 1], "Business rule"),
@@ -179,6 +181,73 @@ def _semantic_title(fragment: str) -> str:
     if not meaningful:
         return "Core delivery flow"
     return " ".join(word.capitalize() for word in meaningful)
+
+
+def _requirement_fragments_from_text(value: str) -> list[str]:
+    fragments: list[str] = []
+    seen: set[str] = set()
+    signal_terms = (
+        "must",
+        "should",
+        "shall",
+        "required",
+        "needs to",
+        "need to",
+        "only",
+        "cannot",
+        "can not",
+        "if ",
+        "when ",
+        "unless",
+        "except",
+        "approval",
+        "permission",
+        "role",
+        "audit",
+        "report",
+        "workflow",
+        "exception",
+        "validate",
+        "support",
+        "allow",
+        "prevent",
+        "configure",
+        "notify",
+    )
+    for candidate in re.split(r"\n+|(?<=[.!?])\s+", value.replace("\r", "\n")):
+        fragment = candidate.strip(" -\t")
+        normalized = _normalized_text(fragment)
+        if _is_low_signal_fragment(fragment) or len(normalized) < 30:
+            continue
+        if not any(term in normalized for term in signal_terms):
+            continue
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        fragments.append(fragment)
+    return fragments[:12]
+
+
+def _document_requirement_entries(documents: list[dict[str, Any]]) -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for document in documents:
+        source_title = str(document.get("title", "")).strip() or "Source document"
+        content = str(document.get("content", "")).strip()
+        for fragment in _requirement_fragments_from_text(content):
+            key = _normalized_text(fragment)
+            if key in seen:
+                continue
+            seen.add(key)
+            entries.append(
+                {
+                    "title": _semantic_title(fragment),
+                    "content": fragment,
+                    "source_kind": "document_requirement",
+                    "source_title": source_title,
+                }
+            )
+    return entries
 
 
 def _fallback_epic_candidates(project: dict[str, Any], sessions: list[dict[str, Any]], documents: list[dict[str, Any]]) -> list[dict[str, str]]:
@@ -352,13 +421,48 @@ def _build_jira_rows_from_story_records(
                 "Acceptance Criteria": "\n".join(
                     f"- {criterion}"
                     for criterion in story.get("acceptance_criteria", [])
-                    if str(criterion).strip()
+                    if _is_meaningful_acceptance_criterion(str(criterion))
                 ) if include_acceptance_criteria else "",
             }
         )
         next_issue_id += 100
 
     return jira_rows
+
+
+def _is_meaningful_acceptance_criterion(criterion: str) -> bool:
+    normalized = _normalized_text(criterion)
+    if not normalized:
+        return False
+    generic_prefixes = (
+        "the system supports ",
+        "the workflow for ",
+        "the delivered behavior reflects this scope detail:",
+        "validation covers the primary happy path",
+        "validation covers failure, exception, or retry handling",
+    )
+    return not any(normalized.startswith(prefix) for prefix in generic_prefixes)
+
+
+def build_jira_csv_from_epics_stories_ac(project: dict[str, Any], content: str) -> str:
+    jira_project_key = str(project.get("jira_project_key", "")).strip()
+    if not jira_project_key:
+        return ""
+    story_records = _parse_epics_stories_ac(content)
+    include_acceptance_criteria = any(
+        any(_is_meaningful_acceptance_criterion(str(criterion)) for criterion in story.get("acceptance_criteria", []))
+        for story in story_records
+    )
+    jira_rows = _build_jira_rows_from_story_records(
+        project,
+        jira_project_key,
+        story_records,
+        include_acceptance_criteria=include_acceptance_criteria,
+    )
+    return _to_csv(
+        jira_rows,
+        ["Project Key", "Issue Id", "Issue Type", "Summary", "Description", "Parent", "Acceptance Criteria"],
+    )
 
 
 def build_decomposition_package(workspace: dict[str, Any]) -> dict[str, str]:
@@ -379,8 +483,9 @@ def build_decomposition_package(workspace: dict[str, Any]) -> dict[str, str]:
     success_entries = grouped.get("success_criterion", [])
     assumption_entries = grouped.get("assumption", [])
     question_entries = grouped.get("open_question", []) + grouped.get("conflict", [])
+    document_requirement_entries = _document_requirement_entries(documents)
 
-    epic_candidates = workflow_entries + rule_entries
+    epic_candidates = workflow_entries + rule_entries + document_requirement_entries
     if not epic_candidates:
         epic_candidates = knowledge[:3]
     if not epic_candidates:
@@ -418,7 +523,7 @@ def build_decomposition_package(workspace: dict[str, Any]) -> dict[str, str]:
             bundle_lines.append(f"{criterion_index}. {criterion}")
         bundle_lines.append("")
 
-    if assumption_entries or question_entries or not workflow_entries or not rule_entries:
+    if assumption_entries or question_entries or not workflow_entries or not rule_entries or (documents and not document_requirement_entries):
         bundle_lines.append("## Follow-up items")
         if assumption_entries:
             bundle_lines.extend(f"- Assumption to validate: {_entry_line(entry)}" for entry in assumption_entries)
@@ -428,6 +533,8 @@ def build_decomposition_package(workspace: dict[str, Any]) -> dict[str, str]:
             bundle_lines.append("- Workflow coverage is thin. Add more operational flow detail before final handoff.")
         if not rule_entries:
             bundle_lines.append("- Business rule coverage is thin. Capture more decision logic before story finalization.")
+        if documents and not document_requirement_entries:
+            bundle_lines.append("- Source document requirements were not explicit enough to decompose automatically. Add clearer requirement statements or normalize them into knowledge entries.")
 
     bundle_text = "\n".join(bundle_lines).strip()
     package = {
@@ -435,18 +542,5 @@ def build_decomposition_package(workspace: dict[str, Any]) -> dict[str, str]:
         "epics_stories_ac": bundle_text,
     }
     if jira_project_key:
-        include_acceptance_criteria = bool(
-            rule_entries or constraint_entries or dependency_entries or edge_case_entries or success_entries
-        )
-        story_records = _parse_epics_stories_ac(bundle_text)
-        jira_rows = _build_jira_rows_from_story_records(
-            project,
-            jira_project_key,
-            story_records,
-            include_acceptance_criteria=include_acceptance_criteria,
-        )
-        package["jira_hierarchy_csv"] = _to_csv(
-            jira_rows,
-            ["Project Key", "Issue Id", "Issue Type", "Summary", "Description", "Parent", "Acceptance Criteria"],
-        )
+        package["jira_hierarchy_csv"] = build_jira_csv_from_epics_stories_ac(project, bundle_text)
     return package

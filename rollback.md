@@ -153,3 +153,9 @@ Use this file to record stable rollback points after each major change.
 - Commit: `8b25e28`
 - Notes: Added PM X-file artifact generation and rubric support, expanded decomposition and output coverage, and introduced a local Teams relay scaffold for message flow development.
 - Rollback: `git revert HEAD`
+
+## 2026-04-06 20:50
+
+- Title: CPR checkpoint - source preview auth, project scoping, and ESAC skill wiring
+- Notes: Fixed authenticated source preview loading, enforced project-scoped references for sessions and knowledge, added the ESAC decomposition skill, and aligned Jira hierarchy CSV generation to the shared Epic + Story + AC output.
+- Rollback: `git revert HEAD`

@@ -19,10 +19,11 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { FieldExample } from '../help/FieldExample'
 import { HelpPopover } from '../help/HelpPopover'
+import { fetchAuthorizedBlob } from '../../api'
 import { type WorkspaceResponse } from '../../types'
 import {
   auditLine,
@@ -41,9 +42,11 @@ type SourcesTabProps = WorkspacePanelProps & {
 
 export default function SourcesTab(props: SourcesTabProps) {
   const [expandedSourceOpen, setExpandedSourceOpen] = useState(false)
+  const [selectedSourceObjectUrl, setSelectedSourceObjectUrl] = useState('')
+  const [selectedSourceBlobError, setSelectedSourceBlobError] = useState('')
   const workspace = props.workspace
   const selectedSource = workspace.documents.find((document) => document.id === props.selectedSourceId) ?? workspace.documents[0] ?? null
-  const selectedSourceFileUrl = selectedSource?.file_name ? `/api/documents/${selectedSource.id}/file` : ''
+  const selectedSourceFileApiUrl = selectedSource?.file_name ? `/api/documents/${selectedSource.id}/file` : ''
   const selectedSourcePreviewKind = inferPreviewKind(selectedSource)
   const selectedSourceTypeBadge = selectedSource ? sourceTypeBadge(selectedSource) : ''
   const groupedDocuments = workspace.documents.reduce<Record<string, typeof workspace.documents>>((accumulator, document) => {
@@ -52,6 +55,43 @@ export default function SourcesTab(props: SourcesTabProps) {
     accumulator[key].push(document)
     return accumulator
   }, {})
+
+  useEffect(() => {
+    if (!expandedSourceOpen || !selectedSourceFileApiUrl) {
+      setSelectedSourceBlobError('')
+      setSelectedSourceObjectUrl((current) => {
+        if (current) URL.revokeObjectURL(current)
+        return ''
+      })
+      return
+    }
+
+    let cancelled = false
+    setSelectedSourceBlobError('')
+    setSelectedSourceObjectUrl((current) => {
+      if (current) URL.revokeObjectURL(current)
+      return ''
+    })
+
+    void (async () => {
+      try {
+        const blob = await fetchAuthorizedBlob(selectedSourceFileApiUrl)
+        if (cancelled) return
+        setSelectedSourceObjectUrl(URL.createObjectURL(blob))
+      } catch (error) {
+        if (cancelled) return
+        setSelectedSourceBlobError(error instanceof Error ? error.message : 'Unable to load source preview.')
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      setSelectedSourceObjectUrl((current) => {
+        if (current) URL.revokeObjectURL(current)
+        return ''
+      })
+    }
+  }, [expandedSourceOpen, selectedSourceFileApiUrl])
 
   return (
     <>
@@ -262,19 +302,24 @@ export default function SourcesTab(props: SourcesTabProps) {
                   </Stack>
                 </Box>
               )
-            ) : selectedSourceFileUrl ? (
+            ) : selectedSourceFileApiUrl ? (
+              selectedSourceBlobError ? (
+                <Alert severity="error">{selectedSourceBlobError}</Alert>
+              ) : !selectedSourceObjectUrl ? (
+                <Alert severity="info">Loading source preview…</Alert>
+              ) : (
               canInlinePreview(selectedSourcePreviewKind) ? (
                 selectedSourcePreviewKind === 'image' ? (
                   <Box className="source-preview-media">
-                    <img src={selectedSourceFileUrl} alt={selectedSource?.title ?? 'Source preview'} className="source-preview-image" />
+                    <img src={selectedSourceObjectUrl} alt={selectedSource?.title ?? 'Source preview'} className="source-preview-image" />
                   </Box>
                 ) : selectedSourcePreviewKind === 'video' ? (
                   <Box className="source-preview-media">
-                    <video controls src={selectedSourceFileUrl} className="source-preview-frame" />
+                    <video controls src={selectedSourceObjectUrl} className="source-preview-frame" />
                   </Box>
                 ) : (
                   <Box className="source-preview-media">
-                    <iframe src={selectedSourceFileUrl} title={selectedSource?.title ?? 'Source preview'} className="source-preview-frame" />
+                    <iframe src={selectedSourceObjectUrl} title={selectedSource?.title ?? 'Source preview'} className="source-preview-frame" />
                   </Box>
                 )
               ) : (
@@ -285,21 +330,21 @@ export default function SourcesTab(props: SourcesTabProps) {
                       This file type does not reliably preview inline in the browser. Use the extracted text below for a quick peek.
                     </Typography>
                     <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                      <Button component="a" href={selectedSourceFileUrl} target="_blank" rel="noreferrer" variant="contained">
+                      <Button component="a" href={selectedSourceObjectUrl} target="_blank" rel="noreferrer" variant="contained">
                         Open file
                       </Button>
-                      <Button component="a" href={selectedSourceFileUrl} download={selectedSource?.file_name ?? true} variant="outlined">
+                      <Button component="a" href={selectedSourceObjectUrl} download={selectedSource?.file_name ?? true} variant="outlined">
                         Download file
                       </Button>
                     </Stack>
                   </Stack>
                 </Box>
-              )
+              ))
             ) : null}
             {(((isInlineTextSource(selectedSource?.source_type ?? '') && selectedSource?.source_type !== 'video_link') ||
               selectedSourcePreviewKind === 'text' ||
-              !selectedSourceFileUrl ||
-              (selectedSourceFileUrl && !canInlinePreview(selectedSourcePreviewKind))) &&
+              !selectedSourceFileApiUrl ||
+              (selectedSourceFileApiUrl && !canInlinePreview(selectedSourcePreviewKind))) &&
               selectedSource?.source_type !== 'video_link') ? (
               <Box className="source-document-frame source-document-frame--expanded">
                 <Typography className="source-document-content">{selectedSource?.content ?? ''}</Typography>

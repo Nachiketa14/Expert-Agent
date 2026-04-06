@@ -9,6 +9,7 @@ from openai import OpenAI
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILL_ROOT = ROOT / "business-case-interviewer"
+DECOMPOSITION_SKILL_ROOT = ROOT / "decomposition-skill"
 
 ROLE_FILES = {
     "analytics": "## Analytics SME",
@@ -50,6 +51,7 @@ class ExpertAgent:
     def __init__(self, model: str = "gpt-4.1") -> None:
         self.model = model
         self.skill = _read_text(SKILL_ROOT / "SKILL.md")
+        self.decomposition_skill = _read_text(DECOMPOSITION_SKILL_ROOT / "SKILL.md")
         self.prompt_template = _read_text(SKILL_ROOT / "assets" / "agent-prompt-template.md")
         self.interview_mode_prompt = _read_text(SKILL_ROOT / "assets" / "interview-mode-prompt.md")
         self.question_framework = _read_text(SKILL_ROOT / "references" / "question-framework.md")
@@ -332,7 +334,7 @@ class ExpertAgent:
             "pm_x_file": "Create a PM completeness file that helps the PM improve the project. Focus on what is missing, what outputs are weakened, what the PM should ask next, and what source materials and knowledge entries need to be added.",
             "sow": "Create a scope-of-work style artifact.",
             "epics": "Create a clean epic set for engineering planning.",
-            "epics_stories_ac": "Create an engineering handoff package with epics, stories, and acceptance criteria.",
+            "epics_stories_ac": "Create an engineering handoff package with epics, stories, and acceptance criteria. Make it sufficiently granular that each source-backed requirement, rule, exception, dependency, and control is captured in delivery-ready form without collapsing distinct requirements together.",
             "developer_ready_prompt": "Create a developer-ready implementation prompt grounded in the PRD and architect input. It must be directly usable as an engineering handoff.",
         }
 
@@ -341,6 +343,9 @@ class ExpertAgent:
             f"Create a polished {artifact_label} from the project context. Synthesize rather than copy. Keep it structured and concise.",
         )
         output_contract = self.output_contracts.get(artifact_type, "")
+        decomposition_skill_block = ""
+        if artifact_type in {"epics", "epics_stories_ac"}:
+            decomposition_skill_block = self.decomposition_skill
 
         client = OpenAI(api_key=api_key)
         response = client.responses.create(
@@ -373,6 +378,9 @@ class ExpertAgent:
                                     "",
                                     "Output contract:",
                                     output_contract,
+                                    "",
+                                    "Epics / stories / AC generation skill:",
+                                    decomposition_skill_block,
                                     "",
                                     "PRD reference template:",
                                     self.prd_template,

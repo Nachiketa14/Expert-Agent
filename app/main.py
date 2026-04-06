@@ -20,7 +20,7 @@ from app.artifacts import build_artifact_content
 from app.config import settings
 from app.confluence_publish import create_artifact_page_in_confluence, extract_confluence_target, publish_artifact_to_confluence
 from app.cpr import run_cpr
-from app.decomposition import build_decomposition_package
+from app.decomposition import build_decomposition_package, build_jira_csv_from_epics_stories_ac
 from app.ingestion import AUDIO_EXTENSIONS, extract_upload_text, transcribe_audio_bytes
 from app.jira_publish import create_issues_from_jira_hierarchy_csv, fetch_jira_issue_source, publish_change_request_to_jira, submit_feedback_request_to_jira, validate_jira_issue_access
 from app.retrieval import project_context_manifest, query_project_context
@@ -379,9 +379,26 @@ async def enforce_entra_identity(request: Request, call_next):
 
 
 def _build_artifact_content(artifact_type: str, workspace: dict[str, object], api_key: str) -> str:
-    if artifact_type in {"epics", "epics_stories_ac", "jira_hierarchy_csv", "pm_x_file"}:
+    if artifact_type == "pm_x_file":
         return build_artifact_content(workspace, artifact_type)
     synthesis_key = api_key.strip() or settings.openai_api_key
+    if artifact_type == "jira_hierarchy_csv":
+        esac_content = ""
+        esac_artifact = next(
+            (artifact for artifact in workspace.get("artifacts", []) if artifact.get("artifact_type") == "epics_stories_ac"),
+            None,
+        )
+        if esac_artifact and str(esac_artifact.get("content", "")).strip():
+            esac_content = str(esac_artifact["content"]).strip()
+        elif synthesis_key:
+            esac_content = agent.synthesize_artifact(
+                api_key=synthesis_key,
+                artifact_type="epics_stories_ac",
+                workspace=workspace,
+            )
+        else:
+            return build_artifact_content(workspace, artifact_type)
+        return build_jira_csv_from_epics_stories_ac(workspace["project"], esac_content)
     if synthesis_key:
         return agent.synthesize_artifact(
             api_key=synthesis_key,
@@ -669,6 +686,35 @@ def _architect_session_context(session: dict[str, Any], workspace: dict[str, Any
         ),
     ]
     return "\n\n".join(part for part in context_parts if part)
+
+
+def _validate_project_scoped_references(
+    project_id: int,
+    *,
+    source_session_id: Optional[int] = None,
+    source_document_id: Optional[int] = None,
+    pre_read_artifact_id: Optional[int] = None,
+) -> None:
+    if source_session_id is not None:
+        session = session_store.get_discovery_session_detail(source_session_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="Source session not found.")
+        if int(session.get("project_id", 0)) != project_id:
+            raise HTTPException(status_code=400, detail="Source session must belong to the same project.")
+
+    if source_document_id is not None:
+        document = session_store.get_project_document(source_document_id)
+        if not document:
+            raise HTTPException(status_code=404, detail="Source document not found.")
+        if int(document.get("project_id", 0)) != project_id:
+            raise HTTPException(status_code=400, detail="Source document must belong to the same project.")
+
+    if pre_read_artifact_id is not None:
+        artifact = session_store.get_project_artifact(pre_read_artifact_id)
+        if not artifact:
+            raise HTTPException(status_code=404, detail="Pre-read artifact not found.")
+        if int(artifact.get("project_id", 0)) != project_id:
+            raise HTTPException(status_code=400, detail="Pre-read artifact must belong to the same project.")
 
 
 def _capture_architect_structured_input(session: dict[str, Any], workspace: dict[str, Any], message_content: str) -> None:
@@ -1234,6 +1280,10 @@ def get_project_document_file(document_id: int):
 def upsert_discovery_session(request: Request, payload: DiscoverySessionRequest) -> dict[str, object]:
     if not session_store.get_project(payload.project_id):
         raise HTTPException(status_code=404, detail="Project not found.")
+    _validate_project_scoped_references(
+        payload.project_id,
+        pre_read_artifact_id=payload.pre_read_artifact_id,
+    )
     data = payload.model_dump()
     data["actor_name"] = _actor_name(request, payload.actor_name)
     session = session_store.upsert_discovery_session(**data)
@@ -1516,6 +1566,11 @@ def add_knowledge_entry(request: KnowledgeEntryRequest) -> dict[str, object]:
         raise HTTPException(status_code=404, detail="Project not found.")
     if not request.title.strip():
         raise HTTPException(status_code=400, detail="Knowledge title is required.")
+    _validate_project_scoped_references(
+        request.project_id,
+        source_session_id=request.source_session_id,
+        source_document_id=request.source_document_id,
+    )
     entry = session_store.add_knowledge_entry(**request.model_dump())
     return {"entry": entry}
 
@@ -1715,8 +1770,27 @@ def generate_decomposition(project_id: int, request: DecompositionRequest) -> di
     workspace = session_store.project_workspace(project_id)
     if not workspace:
         raise HTTPException(status_code=404, detail="Project not found.")
-
-    package = build_decomposition_package(workspace)
+    synthesis_key = request.api_key.strip() if hasattr(request, "api_key") else ""
+    synthesis_key = synthesis_key or settings.openai_api_key
+    if synthesis_key:
+        epics_content = agent.synthesize_artifact(
+            api_key=synthesis_key,
+            artifact_type="epics",
+            workspace=workspace,
+        )
+        esac_content = agent.synthesize_artifact(
+            api_key=synthesis_key,
+            artifact_type="epics_stories_ac",
+            workspace=workspace,
+        )
+        package = {
+            "epics": epics_content,
+            "epics_stories_ac": esac_content,
+        }
+        if str(workspace["project"].get("jira_project_key", "")).strip():
+            package["jira_hierarchy_csv"] = build_jira_csv_from_epics_stories_ac(workspace["project"], esac_content)
+    else:
+        package = build_decomposition_package(workspace)
     artifact_titles = {
         "epics": "Epics",
         "epics_stories_ac": "Epics + stories + AC",

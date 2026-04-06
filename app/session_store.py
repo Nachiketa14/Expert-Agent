@@ -832,8 +832,8 @@ class SessionStore:
                        pd.title AS source_document_title,
                        sp.name AS source_sme_name
                 FROM knowledge_entries ke
-                LEFT JOIN discovery_sessions ds ON ds.id = ke.source_session_id
-                LEFT JOIN project_documents pd ON pd.id = ke.source_document_id
+                LEFT JOIN discovery_sessions ds ON ds.id = ke.source_session_id AND ds.project_id = ke.project_id
+                LEFT JOIN project_documents pd ON pd.id = ke.source_document_id AND pd.project_id = ke.project_id
                 LEFT JOIN sme_profiles sp ON sp.id = ke.source_sme_profile_id
                 WHERE ke.project_id = ?
                 ORDER BY ke.updated_at DESC, ke.title ASC

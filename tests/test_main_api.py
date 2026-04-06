@@ -411,6 +411,49 @@ def test_add_knowledge_entry_with_review_status_and_provenance(client):
     assert workspace["knowledge"][0]["source_document_title"] == "Report sample"
 
 
+def test_add_knowledge_entry_rejects_cross_project_source_document(client):
+    project_one = client.post("/api/projects", json={"name": "Project One"}).json()["project"]
+    project_two = client.post("/api/projects", json={"name": "Project Two"}).json()["project"]
+    foreign_document = client.post(
+        f"/api/projects/{project_two['id']}/documents",
+        json={"title": "Foreign source", "source_type": "notes", "content": "Other project source"},
+    ).json()["document"]
+
+    response = client.post(
+        "/api/knowledge",
+        json={
+            "project_id": project_one["id"],
+            "entry_type": "workflow",
+            "title": "Scoped workflow",
+            "source_document_id": foreign_document["id"],
+        },
+    )
+
+    assert response.status_code == 400
+    assert "same project" in response.json()["detail"].lower()
+
+
+def test_save_session_rejects_cross_project_pre_read_artifact(client):
+    project_one = client.post("/api/projects", json={"name": "Session Project One"}).json()["project"]
+    project_two = client.post("/api/projects", json={"name": "Session Project Two"}).json()["project"]
+    foreign_artifact = client.post(
+        "/api/artifacts",
+        json={"project_id": project_two["id"], "artifact_type": "prd", "title": "Foreign PRD"},
+    ).json()["artifact"]
+
+    response = client.post(
+        "/api/sessions",
+        json={
+            "project_id": project_one["id"],
+            "title": "Scoped session",
+            "pre_read_artifact_id": foreign_artifact["id"],
+        },
+    )
+
+    assert response.status_code == 400
+    assert "same project" in response.json()["detail"].lower()
+
+
 def test_artifact_refresh_and_review_endpoints(client):
     project_response = client.post(
         "/api/projects",

@@ -79,6 +79,14 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T
 }
 
+export async function fetchAuthorizedBlob(url: string, init?: RequestInit): Promise<Blob> {
+  const response = await authorizedFetch(url, init)
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+  return response.blob()
+}
+
 export async function fetchHealth(): Promise<HealthResponse> {
   return getJson<HealthResponse>('/health')
 }

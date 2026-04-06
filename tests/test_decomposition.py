@@ -105,3 +105,35 @@ def test_jira_csv_leaves_acceptance_criteria_blank_without_evidence_backing():
     story_row = next(row for row in rows if row["Issue Type"] == "Story")
     assert story_row["Acceptance Criteria"] == ""
     assert story_row["Summary"] != story_row["Parent"]
+
+
+def test_build_decomposition_package_decomposes_explicit_source_document_requirements():
+    workspace = {
+        "project": {
+            "id": 51,
+            "name": "Source Driven Granularity",
+            "jira_project_key": "PROD",
+            "description": "Capture detailed requirements directly from source documents.",
+        },
+        "knowledge": [],
+        "documents": [
+            {
+                "title": "Operator Requirements",
+                "content": (
+                    "Supervisors must approve threshold changes before they take effect. "
+                    "The system should log an audit record for every threshold change. "
+                    "When the approval is rejected, the prior threshold must remain active."
+                ),
+            }
+        ],
+    }
+
+    package = build_decomposition_package(workspace)
+
+    assert "Supervisors must approve threshold changes before they take effect." in package["epics_stories_ac"]
+    assert "The system should log an audit record for every threshold change." in package["epics_stories_ac"]
+    assert "When the approval is rejected, the prior threshold must remain active." in package["epics_stories_ac"]
+    assert "Source evidence captured from Operator Requirements." in package["epics_stories_ac"]
+    rows = list(csv.DictReader(StringIO(package["jira_hierarchy_csv"])))
+    story_rows = [row for row in rows if row["Issue Type"] == "Story"]
+    assert len(story_rows) >= 3
