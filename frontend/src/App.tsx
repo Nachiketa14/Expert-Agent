@@ -139,6 +139,7 @@ function normalizeProject(project: Project): Project {
     organizations: project.organizations ?? [],
     verticals: project.verticals ?? [],
     operating_areas: project.operating_areas ?? [],
+    affected_personas: project.affected_personas ?? [],
     primary_operating_area: project.primary_operating_area ?? '',
   }
 }
@@ -225,6 +226,7 @@ export default function App() {
   const [projectOrganizationOther, setProjectOrganizationOther] = useState('')
   const [projectVerticals, setProjectVerticals] = useState<string[]>(defaultProjectSeed.verticals)
   const [projectOperatingAreas, setProjectOperatingAreas] = useState<string[]>(defaultProjectSeed.operating_areas)
+  const [projectAffectedPersonas, setProjectAffectedPersonas] = useState<string[]>(defaultProjectSeed.affected_personas)
   const [primaryOperatingArea, setPrimaryOperatingArea] = useState(defaultProjectSeed.primary_operating_area)
   const [roleMode, setRoleMode] = useState('game_designer')
   const [notes, setNotes] = useState(
@@ -345,6 +347,7 @@ export default function App() {
     setProjectOrganizationOther('')
     setProjectVerticals(emptyProjectSeed.verticals)
     setProjectOperatingAreas(emptyProjectSeed.operating_areas)
+    setProjectAffectedPersonas(emptyProjectSeed.affected_personas)
     setPrimaryOperatingArea(emptyProjectSeed.primary_operating_area)
     setSmeName('')
     setSmePersonaKey('')
@@ -455,6 +458,7 @@ export default function App() {
       setProjectOrganizationOther('')
       setProjectVerticals(normalizedProject.verticals)
       setProjectOperatingAreas(normalizedProject.operating_areas)
+      setProjectAffectedPersonas(normalizedProject.affected_personas)
       setPrimaryOperatingArea(normalizedProject.primary_operating_area || normalizedProject.operating_areas[0] || '')
       setIsCreatingProject(false)
       setProjectEditMode(false)
@@ -751,6 +755,7 @@ export default function App() {
         organizations: projectOrganizations,
         verticals: projectVerticals.slice(0, 1),
         operating_areas: projectOperatingAreas,
+        affected_personas: projectAffectedPersonas,
         primary_operating_area: primaryOperatingArea,
       })
       if (shouldBootstrapArtifacts) {
@@ -837,6 +842,7 @@ export default function App() {
     setProjectOrganizationOther('')
     setProjectVerticals(emptyProjectSeed.verticals)
     setProjectOperatingAreas(emptyProjectSeed.operating_areas)
+    setProjectAffectedPersonas(emptyProjectSeed.affected_personas)
     setPrimaryOperatingArea(emptyProjectSeed.primary_operating_area)
     setSmeName('')
     setSmePhoneCountry('us')
@@ -1646,6 +1652,8 @@ export default function App() {
     const currentOrganizations = [...(workspace.project.organizations ?? [])].sort()
     const normalizedOperatingAreas = [...projectOperatingAreas].sort()
     const currentOperatingAreas = [...(workspace.project.operating_areas ?? [])].sort()
+    const normalizedAffectedPersonas = [...projectAffectedPersonas].sort()
+    const currentAffectedPersonas = [...(workspace.project.affected_personas ?? [])].sort()
     const currentCollaborators = [...(workspace.project.collaborators ?? [])].join(', ')
     return (
       projectName !== workspace.project.name ||
@@ -1664,6 +1672,7 @@ export default function App() {
       normalizedOrganizations.join('|') !== currentOrganizations.join('|') ||
       (projectVerticals[0] ?? '') !== ((workspace.project.verticals ?? [])[0] ?? '') ||
       normalizedOperatingAreas.join('|') !== currentOperatingAreas.join('|') ||
+      normalizedAffectedPersonas.join('|') !== currentAffectedPersonas.join('|') ||
       primaryOperatingArea !== (workspace.project.primary_operating_area ?? '')
     )
   }, [
@@ -1685,6 +1694,7 @@ export default function App() {
     projectOrganizations,
     projectVerticals,
     projectOperatingAreas,
+    projectAffectedPersonas,
     primaryOperatingArea,
   ])
 
@@ -1868,6 +1878,7 @@ export default function App() {
       organizations: projectOrganizations,
       verticals: projectVerticals.slice(0, 1),
       operating_areas: projectOperatingAreas,
+      affected_personas: projectAffectedPersonas,
       primary_operating_area: primaryOperatingArea,
     })
 
@@ -2347,6 +2358,7 @@ export default function App() {
               projectOrganizationOther={projectOrganizationOther}
               projectVerticals={projectVerticals}
               projectOperatingAreas={projectOperatingAreas}
+              projectAffectedPersonas={projectAffectedPersonas}
               primaryOperatingArea={primaryOperatingArea}
               projectDirty={projectDirty}
               savingProject={savingProject}
@@ -2366,6 +2378,7 @@ export default function App() {
               onChangeProjectOrganizationOther={setProjectOrganizationOther}
               onChangeProjectVertical={((value: string) => setProjectVerticals(value ? [value] : []))}
               onChangeProjectOperatingAreas={handleChangeProjectOperatingAreas}
+              onChangeProjectAffectedPersonas={setProjectAffectedPersonas}
               onChangePrimaryOperatingArea={setPrimaryOperatingArea}
               onSaveProject={() => void handleSaveProject()}
               onDeleteProject={() => void handleDeleteProject()}

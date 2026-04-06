@@ -138,6 +138,7 @@ class ProjectRequest(BaseModel):
     organizations: list[str] = Field(default_factory=list)
     verticals: list[str] = Field(default_factory=list)
     operating_areas: list[str] = Field(default_factory=list)
+    affected_personas: list[str] = Field(default_factory=list)
     primary_operating_area: str = ""
     actor_name: str = ""
 

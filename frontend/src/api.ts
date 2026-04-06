@@ -134,6 +134,7 @@ export async function saveProject(project: {
   organizations: string[]
   verticals: string[]
   operating_areas: string[]
+  affected_personas: string[]
   primary_operating_area: string
 }): Promise<Project> {
   const payload = await getJson<{ project: Project }>('/api/projects', {

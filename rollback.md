@@ -159,3 +159,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - source preview auth, project scoping, and ESAC skill wiring
 - Notes: Fixed authenticated source preview loading, enforced project-scoped references for sessions and knowledge, added the ESAC decomposition skill, and aligned Jira hierarchy CSV generation to the shared Epic + Story + AC output.
 - Rollback: `git revert HEAD`
+
+## 2026-04-06 21:02
+
+- Title: CPR checkpoint - project overview affected personas
+- Notes: Added affected user persona selection to Project Overview and persisted persona impact on the project model across backend and frontend flows.
+- Rollback: `git revert HEAD`

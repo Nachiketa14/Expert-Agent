@@ -84,6 +84,7 @@ export type Project = {
   organizations: string[]
   verticals: string[]
   operating_areas: string[]
+  affected_personas: string[]
   primary_operating_area: string
   created_by?: string
   updated_by?: string
@@ -376,6 +377,7 @@ export const defaultProjectSeed = {
   organizations: ['Caesars Entertainment'],
   verticals: ['Game Studio'],
   operating_areas: ['Table Games Operations'],
+  affected_personas: [],
   primary_operating_area: 'Table Games Operations',
 }
 
@@ -397,6 +399,7 @@ export const emptyProjectSeed = {
   organizations: [],
   verticals: [],
   operating_areas: [],
+  affected_personas: [],
   primary_operating_area: '',
 }
 

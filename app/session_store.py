@@ -28,7 +28,7 @@ class SessionStore:
         if not row:
             return None
         project = dict(row)
-        for key in ("organizations", "verticals", "collaborators", "operating_areas"):
+        for key in ("organizations", "verticals", "collaborators", "operating_areas", "affected_personas"):
             raw = project.get(key, "[]") or "[]"
             try:
                 project[key] = json.loads(raw)
@@ -94,6 +94,7 @@ class SessionStore:
                     organizations TEXT NOT NULL DEFAULT '[]',
                     verticals TEXT NOT NULL DEFAULT '[]',
                     operating_areas TEXT NOT NULL DEFAULT '[]',
+                    affected_personas TEXT NOT NULL DEFAULT '[]',
                     primary_operating_area TEXT NOT NULL DEFAULT '',
                     created_by TEXT NOT NULL DEFAULT '',
                     updated_by TEXT NOT NULL DEFAULT '',
@@ -120,6 +121,7 @@ class SessionStore:
                 "organizations": "ALTER TABLE projects ADD COLUMN organizations TEXT NOT NULL DEFAULT '[]'",
                 "verticals": "ALTER TABLE projects ADD COLUMN verticals TEXT NOT NULL DEFAULT '[]'",
                 "operating_areas": "ALTER TABLE projects ADD COLUMN operating_areas TEXT NOT NULL DEFAULT '[]'",
+                "affected_personas": "ALTER TABLE projects ADD COLUMN affected_personas TEXT NOT NULL DEFAULT '[]'",
                 "primary_operating_area": "ALTER TABLE projects ADD COLUMN primary_operating_area TEXT NOT NULL DEFAULT ''",
                 "created_by": "ALTER TABLE projects ADD COLUMN created_by TEXT NOT NULL DEFAULT ''",
                 "updated_by": "ALTER TABLE projects ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''",
@@ -459,7 +461,7 @@ class SessionStore:
             rows = conn.execute(
                 """
                 SELECT id, name, project_type, jira_project_key, description, novel_features, potential_later_phase_features, creator, collaborators, plan_id, confluence_page_url, cr_id, target_issue_id,
-                       default_agent, platform_context, organizations, verticals, operating_areas, primary_operating_area,
+                       default_agent, platform_context, organizations, verticals, operating_areas, affected_personas, primary_operating_area,
                        created_by, updated_by, created_at, updated_at
                 FROM projects
                 ORDER BY updated_at DESC, name ASC
@@ -1129,7 +1131,7 @@ class SessionStore:
             row = conn.execute(
                 """
                 SELECT id, name, project_type, jira_project_key, description, novel_features, potential_later_phase_features, creator, collaborators, plan_id, confluence_page_url, cr_id, target_issue_id,
-                       default_agent, platform_context, organizations, verticals, operating_areas, primary_operating_area,
+                       default_agent, platform_context, organizations, verticals, operating_areas, affected_personas, primary_operating_area,
                        created_by, updated_by, created_at, updated_at
                 FROM projects
                 WHERE id = ?
@@ -1159,6 +1161,7 @@ class SessionStore:
         organizations: Optional[list[str]] = None,
         verticals: Optional[list[str]] = None,
         operating_areas: Optional[list[str]] = None,
+        affected_personas: Optional[list[str]] = None,
         primary_operating_area: str = "",
         actor_name: str = "",
     ) -> dict[str, Any]:
@@ -1185,6 +1188,7 @@ class SessionStore:
             "organizations": json.dumps(sorted({item.strip() for item in (organizations or []) if item.strip()})),
             "verticals": json.dumps(sorted({item.strip() for item in (verticals or []) if item.strip()})),
             "operating_areas": json.dumps(normalized_operating_areas),
+            "affected_personas": json.dumps(sorted({item.strip() for item in (affected_personas or []) if item.strip()})),
             "primary_operating_area": normalized_primary_operating_area,
             "created_by": actor,
             "updated_by": actor,
@@ -1216,6 +1220,7 @@ class SessionStore:
                         organizations = :organizations,
                         verticals = :verticals,
                         operating_areas = :operating_areas,
+                        affected_personas = :affected_personas,
                         primary_operating_area = :primary_operating_area,
                         updated_by = :updated_by,
                         updated_at = CURRENT_TIMESTAMP
@@ -1224,17 +1229,17 @@ class SessionStore:
                     payload,
                 )
                 row = conn.execute(
-                    "SELECT id, name, project_type, jira_project_key, description, novel_features, potential_later_phase_features, creator, collaborators, plan_id, confluence_page_url, cr_id, target_issue_id, default_agent, platform_context, organizations, verticals, operating_areas, primary_operating_area, created_by, updated_by, created_at, updated_at FROM projects WHERE id = ?",
+                    "SELECT id, name, project_type, jira_project_key, description, novel_features, potential_later_phase_features, creator, collaborators, plan_id, confluence_page_url, cr_id, target_issue_id, default_agent, platform_context, organizations, verticals, operating_areas, affected_personas, primary_operating_area, created_by, updated_by, created_at, updated_at FROM projects WHERE id = ?",
                     (id,),
                 ).fetchone()
             else:
                 conn.execute(
                     """
                     INSERT INTO projects (name, project_type, jira_project_key, description, novel_features, potential_later_phase_features, creator, collaborators, plan_id, confluence_page_url, cr_id,
-                                          target_issue_id, default_agent, platform_context, organizations, verticals, operating_areas,
+                                          target_issue_id, default_agent, platform_context, organizations, verticals, operating_areas, affected_personas,
                                           primary_operating_area, created_by, updated_by)
                     VALUES (:name, :project_type, :jira_project_key, :description, :novel_features, :potential_later_phase_features, :creator, :collaborators, :plan_id, :confluence_page_url, :cr_id,
-                            :target_issue_id, :default_agent, :platform_context, :organizations, :verticals, :operating_areas,
+                            :target_issue_id, :default_agent, :platform_context, :organizations, :verticals, :operating_areas, :affected_personas,
                             :primary_operating_area, :created_by, :updated_by)
                     ON CONFLICT(name) DO UPDATE SET
                         project_type = excluded.project_type,
@@ -1253,6 +1258,7 @@ class SessionStore:
                         organizations = excluded.organizations,
                         verticals = excluded.verticals,
                         operating_areas = excluded.operating_areas,
+                        affected_personas = excluded.affected_personas,
                         primary_operating_area = excluded.primary_operating_area,
                         updated_by = excluded.updated_by,
                         updated_at = CURRENT_TIMESTAMP
@@ -1260,7 +1266,7 @@ class SessionStore:
                     payload,
                 )
                 row = conn.execute(
-                    "SELECT id, name, project_type, jira_project_key, description, novel_features, potential_later_phase_features, creator, collaborators, plan_id, confluence_page_url, cr_id, target_issue_id, default_agent, platform_context, organizations, verticals, operating_areas, primary_operating_area, created_by, updated_by, created_at, updated_at FROM projects WHERE name = ?",
+                    "SELECT id, name, project_type, jira_project_key, description, novel_features, potential_later_phase_features, creator, collaborators, plan_id, confluence_page_url, cr_id, target_issue_id, default_agent, platform_context, organizations, verticals, operating_areas, affected_personas, primary_operating_area, created_by, updated_by, created_at, updated_at FROM projects WHERE name = ?",
                     (payload["name"],),
                 ).fetchone()
         return self._decode_project_row(row) or payload

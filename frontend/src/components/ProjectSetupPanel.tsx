@@ -19,6 +19,7 @@ import {
 import { FieldExample } from './help/FieldExample'
 import { HelpPopover } from './help/HelpPopover'
 import { customerOrganizationOptions, operatingAreaOptions, projectTypeOptions, verticalOptions, type Project } from '../types'
+import { smePersonaLibrary } from '../personas'
 
 type ProjectSetupPanelProps = {
   workspaceProjectName?: string
@@ -37,6 +38,7 @@ type ProjectSetupPanelProps = {
   projectOrganizationOther: string
   projectVerticals: string[]
   projectOperatingAreas: string[]
+  projectAffectedPersonas: string[]
   primaryOperatingArea: string
   projectDirty: boolean
   savingProject: boolean
@@ -56,6 +58,7 @@ type ProjectSetupPanelProps = {
   onChangeProjectOrganizationOther: (value: string) => void
   onChangeProjectVertical: (value: string) => void
   onChangeProjectOperatingAreas: (value: string[]) => void
+  onChangeProjectAffectedPersonas: (value: string[]) => void
   onChangePrimaryOperatingArea: (value: string) => void
   onSaveProject: () => void
   onDeleteProject: () => void
@@ -71,6 +74,10 @@ export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
 
   function removeOperatingArea(areaToRemove: string) {
     props.onChangeProjectOperatingAreas(props.projectOperatingAreas.filter((area) => area !== areaToRemove))
+  }
+
+  function removeAffectedPersona(personaIdToRemove: string) {
+    props.onChangeProjectAffectedPersonas(props.projectAffectedPersonas.filter((personaId) => personaId !== personaIdToRemove))
   }
 
   return (
@@ -265,6 +272,58 @@ export function ProjectSetupPanel(props: ProjectSetupPanelProps) {
               ))}
             </Select>
           </FormControl>
+          <Stack direction="row" spacing={0.75} alignItems="center">
+            <Typography className="eyebrow">Affected user personas</Typography>
+            <HelpPopover
+              title="Affected personas"
+              body="Call out which user personas are directly affected so discovery, outputs, and review stay grounded in the right user groups."
+              bullets={[
+                'Choose the personas who will use, approve, monitor, or feel the impact of this change.',
+                'Use this to keep the project scoped to real users instead of abstract stakeholders.',
+                'If multiple personas are affected, include all meaningful roles rather than only the primary actor.',
+              ]}
+            />
+          </Stack>
+          <FormControl fullWidth>
+            <InputLabel id="setup-project-affected-personas-label">Affected user personas</InputLabel>
+            <Select
+              labelId="setup-project-affected-personas-label"
+              label="Affected user personas"
+              multiple
+              value={props.projectAffectedPersonas}
+              onChange={(event) => props.onChangeProjectAffectedPersonas(event.target.value as string[])}
+              renderValue={(selected) => (
+                (selected as string[])
+                  .map((personaId) => smePersonaLibrary.find((persona) => persona.id === personaId)?.name ?? personaId)
+                  .join(', ')
+              )}
+            >
+              {smePersonaLibrary.map((persona) => (
+                <MenuItem key={persona.id} value={persona.id}>
+                  {persona.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          {props.projectAffectedPersonas.length > 0 ? (
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+              {props.projectAffectedPersonas.map((personaId) => {
+                const persona = smePersonaLibrary.find((entry) => entry.id === personaId)
+                return (
+                  <Chip
+                    key={personaId}
+                    label={persona?.name ?? personaId}
+                    onDelete={() => removeAffectedPersona(personaId)}
+                    variant="outlined"
+                  />
+                )
+              })}
+            </Stack>
+          ) : null}
+          <FieldExample
+            label="View affected personas example"
+            example={`Table Games Supervisor / Floor Supervisor\nPit Boss / Casino Manager\nCasino Analyst`}
+          />
           <Alert severity="info">
             If IDs or terms differ across Perfect Pay, CMS, BI, or local operating language, the agent should flag those inconsistencies for SME review during discovery.
           </Alert>

@@ -217,6 +217,20 @@ def test_project_operating_areas_persist_through_api(client):
     assert project["primary_operating_area"] == "Compliance & AML"
 
 
+def test_project_affected_personas_persist_through_api(client):
+    response = client.post(
+        "/api/projects",
+        json={
+            "name": "Persona Impact API Project",
+            "affected_personas": ["persona-02-table-supervisor", "persona-07-casino-analyst"],
+        },
+    )
+
+    assert response.status_code == 200
+    project = response.json()["project"]
+    assert project["affected_personas"] == ["persona-02-table-supervisor", "persona-07-casino-analyst"]
+
+
 def test_project_type_and_target_issue_flow_through_api(client):
     response = client.post(
         "/api/projects",
