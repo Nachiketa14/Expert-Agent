@@ -1,0 +1,12 @@
+version: 0.0
+os: linux
+
+files:
+  - source: /
+    destination: /opt/automation-agents
+
+hooks:
+  AfterInstall:
+    - location: deploy.sh
+      timeout: 1800
+      runas: root

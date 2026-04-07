@@ -1,0 +1,11 @@
+version: '3.8'
+
+services:
+  automation-agents-app:
+    image: ${APP_IMAGE}
+    container_name: automation-agents-app
+    restart: unless-stopped
+    ports:
+      - "8002:8002"
+    environment:
+      - PYTHONUNBUFFERED=1

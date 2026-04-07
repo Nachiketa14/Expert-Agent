@@ -1,0 +1,36 @@
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - echo Logging in to Amazon ECR...
+      - ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+      - REGION=$AWS_DEFAULT_REGION
+      - export ECR_REPOSITORY_URI=${ECR_REPOSITORY_URI:-$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/automation-agents-app}
+      - IMAGE_TAG=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c 1-7)
+      - echo "ECR_REPOSITORY_URI=$ECR_REPOSITORY_URI"
+      - echo "IMAGE_TAG=$IMAGE_TAG"
+      - aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com
+
+  build:
+    commands:
+      - echo Building application image...
+      - docker build -t automation-agents-app:$IMAGE_TAG .
+      - docker tag automation-agents-app:$IMAGE_TAG $ECR_REPOSITORY_URI:$IMAGE_TAG
+      - docker tag automation-agents-app:$IMAGE_TAG $ECR_REPOSITORY_URI:latest
+
+  post_build:
+    commands:
+      - echo Pushing images to ECR...
+      - docker push $ECR_REPOSITORY_URI:$IMAGE_TAG
+      - docker push $ECR_REPOSITORY_URI:latest
+      - echo "APP_IMAGE=$ECR_REPOSITORY_URI:latest" > image.env
+      - echo "IMAGE_TAG=$IMAGE_TAG" >> image.env
+      - echo "ECR_REPOSITORY_URI=$ECR_REPOSITORY_URI" >> image.env
+
+artifacts:
+  files:
+    - appspec.yml
+    - docker-compose.yml
+    - deploy.sh
+    - image.env
