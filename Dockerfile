@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/node:20-slim AS frontend-build
+FROM 714950922064.dkr.ecr.ap-south-1.amazonaws.com/automation-agents-app:latest AS frontend-build
 
 WORKDIR /frontend
 
@@ -9,7 +9,7 @@ COPY frontend/ ./
 RUN npm run build
 
 
-FROM public.ecr.aws/docker/library/python:3.11-slim
+FROM 714950922064.dkr.ecr.ap-south-1.amazonaws.com/python-base:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
