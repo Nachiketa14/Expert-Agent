@@ -6,6 +6,6 @@ services:
     container_name: automation-agents-app
     restart: unless-stopped
     ports:
-      - "8002:8000"
+      - "8000:8000"
     environment:
       - PYTHONUNBUFFERED=1
