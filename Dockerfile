@@ -1,4 +1,4 @@
-FROM 714950922064.dkr.ecr.ap-south-1.amazonaws.com/automation-agents-app:latest AS frontend-build
+FROM 714950922064.dkr.ecr.ap-south-1.amazonaws.com/node-base:22-alpine AS frontend-build
 
 WORKDIR /frontend
 
