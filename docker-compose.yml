@@ -1,0 +1,27 @@
+# Expert Agent — optional Docker Compose (same image as Dockerfile).
+# Public URL (behind Nginx + TLS): e.g. https://YOUR_PUBLIC_IP/ or https://your.domain/
+#
+# On the VM:
+#   cp .env.example .env && nano .env
+#   docker compose build
+#   docker compose up -d
+#
+# Binds to localhost only so Nginx on the host can terminate HTTPS (see docs/deployment.md).
+# To use a fixed host data directory instead of a named volume, replace the volume line with:
+#   - /opt/expert-agent-data:/app/data
+
+services:
+  expert-agent:
+    build: .
+    image: expert-agent:latest
+    container_name: expert-agent
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - expert-agent-data:/app/data
+
+volumes:
+  expert-agent-data:

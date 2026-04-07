@@ -19,6 +19,9 @@ Use the global standards as the default instruction set unless a repository-spec
 
 Primary commands:
 
+- Production deploy (VM, HTTPS, Nginx): [docs/deployment.md](docs/deployment.md). **Public IP (`https://IP/`):** [docs/deployment-public-ip.md](docs/deployment-public-ip.md), [deploy/nginx-public-ip.conf.example](deploy/nginx-public-ip.conf.example). Shared host: [deploy/nginx-add-to-existing-proxy.conf.example](deploy/nginx-add-to-existing-proxy.conf.example).
+- New dedicated EC2: [docs/setup-fresh-ec2.md](docs/setup-fresh-ec2.md).
+- Docker image: `docker build -t expert-agent:latest .` or `docker compose up -d` (see [docker-compose.yml](docker-compose.yml))
 - Backend tests: `python3 -m pytest`
 - Backend compile check: `python3 -m py_compile app/*.py`
 - Frontend lint: `npm run lint`

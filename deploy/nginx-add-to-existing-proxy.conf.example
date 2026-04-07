@@ -1,0 +1,42 @@
+# =============================================================================
+# Port 80 does NOT need to be empty. One reverse proxy listens ONCE on :80 and
+# serves MULTIPLE hostnames (virtual hosts). Merge this into THAT proxy.
+#
+# Set server_name to your DNS name OR your public IP (see nginx-public-ip.conf.example
+# for a dedicated IP-only server block with self-signed TLS).
+# =============================================================================
+#
+# Install (host Nginx that already owns :80):
+#   sudo cp deploy/nginx-add-to-existing-proxy.conf.example /etc/nginx/conf.d/20-expert-agent.conf
+#   # edit server_name and upstream if proxy is in Docker (172.17.0.1:8000)
+#   sudo nginx -t && sudo systemctl reload nginx
+#
+# Upstream: Expert Agent on HOST:
+#   docker run ... -p 127.0.0.1:8000:8000 ...
+# From Docker proxy container, use 172.17.0.1:8000 or host.docker.internal (see docs).
+
+upstream expert_agent_app {
+    server 127.0.0.1:8000;
+    # server 172.17.0.1:8000;   # from Docker bridge to host
+    keepalive 16;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name YOUR_DOMAIN_OR_PUBLIC_IP;
+
+    client_max_body_size 50M;
+
+    location / {
+        proxy_pass http://expert_agent_app;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}
