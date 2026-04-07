@@ -43,6 +43,10 @@ if ! command -v docker-compose >/dev/null 2>&1; then
   chmod +x /usr/local/bin/docker-compose
 fi
 
+cd /opt/automation-agents
+set -a
+source ./image.env
+set +a
 echo "Stopping existing container..."
 docker-compose down || true
 
@@ -53,3 +57,4 @@ echo "Starting application..."
 docker-compose up -d --remove-orphans
 
 echo "Deployment completed successfully."
+
