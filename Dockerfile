@@ -1,4 +1,4 @@
-FROM node:20-slim AS frontend-build
+FROM public.ecr.aws/docker/library/node:20-slim AS frontend-build
 
 WORKDIR /frontend
 
@@ -9,7 +9,7 @@ COPY frontend/ ./
 RUN npm run build
 
 
-FROM python:3.11-slim
+FROM public.ecr.aws/docker/library/python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
