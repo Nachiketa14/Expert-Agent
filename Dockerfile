@@ -21,6 +21,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY business-case-interviewer ./business-case-interviewer
+COPY decomposition-skill ./decomposition-skill
 COPY docs ./docs
 COPY .env.example ./.env.example
 COPY --from=frontend-build /frontend/dist ./frontend/dist
