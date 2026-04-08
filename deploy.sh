@@ -63,7 +63,7 @@ fi
 
 cp "$NGINX_SRC" "$NGINX_DEST"
 nginx -t
-systemctl restart nginx
+#systemctl restart nginx
 
 echo "Ensuring TLS certificate..."
 chmod +x "$APP_DIR/deploy/ensure-tls-cert.sh"
