@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-APP_DIR="/opt/automation-agents"
+APP_DIR="/opt/expert-agent"
 cd "$APP_DIR"
 
 echo "Checking deployment files..."
@@ -43,7 +43,7 @@ if ! command -v docker-compose >/dev/null 2>&1; then
   chmod +x /usr/local/bin/docker-compose
 fi
 
-cd /opt/automation-agents
+cd /opt/expert-agent
 set -a
 source ./image.env
 set +a
@@ -57,4 +57,3 @@ echo "Starting application..."
 docker-compose up -d --remove-orphans
 
 echo "Deployment completed successfully."
-
