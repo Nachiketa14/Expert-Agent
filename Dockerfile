@@ -1,4 +1,4 @@
-FROM node:20-slim AS frontend-build
+FROM 714950922064.dkr.ecr.ap-south-1.amazonaws.com/node-base:22-alpine AS frontend-build
 
 WORKDIR /frontend
 
@@ -9,7 +9,7 @@ COPY frontend/ ./
 RUN npm run build
 
 
-FROM python:3.11-slim
+FROM 714950922064.dkr.ecr.ap-south-1.amazonaws.com/python-base:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -21,6 +21,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY business-case-interviewer ./business-case-interviewer
+COPY decomposition-skill ./decomposition-skill
 COPY docs ./docs
 COPY .env.example ./.env.example
 COPY --from=frontend-build /frontend/dist ./frontend/dist
