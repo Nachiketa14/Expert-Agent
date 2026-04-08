@@ -1,9 +1,12 @@
 version: 0.0
 os: linux
 
+file_exists_behavior: OVERWRITE
+
 files:
   - source: /
     destination: /opt/expert-agent
+    overwrite: true
 
 hooks:
   AfterInstall:
