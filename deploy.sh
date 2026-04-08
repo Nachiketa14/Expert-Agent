@@ -50,6 +50,21 @@ set +a
 echo "Stopping existing container..."
 docker-compose down || true
 
+
+echo "Configuring Nginx..."
+
+NGINX_SRC="$APP_DIR/deploy/nginx-expert-agent.conf.example"
+NGINX_DEST="/etc/nginx/conf.d/nginx-expert-agent.conf"
+
+if [ ! -f "$NGINX_SRC" ]; then
+  echo "ERROR: Nginx config example not found at $NGINX_SRC"
+  exit 1
+fi
+
+cp "$NGINX_SRC" "$NGINX_DEST"
+nginx -t
+systemctl restart nginx
+
 echo "Pulling latest image..."
 docker-compose pull
 
