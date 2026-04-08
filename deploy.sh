@@ -50,6 +50,8 @@ set +a
 echo "Stopping existing container..."
 docker-compose down || true
 
+chmod +x "$APP_DIR/deploy/ensure-tls-cert.sh"
+bash $APP_DIR/deploy/ensure-tls-cert.sh
 
 echo "Configuring Nginx..."
 
@@ -63,11 +65,9 @@ fi
 
 cp "$NGINX_SRC" "$NGINX_DEST"
 nginx -t
-#systemctl restart nginx
+systemctl restart nginx
 
 echo "Ensuring TLS certificate..."
-chmod +x "$APP_DIR/deploy/ensure-tls-cert.sh"
-"$APP_DIR/deploy/ensure-tls-cert.sh"
 
 echo "Pulling latest image..."
 docker-compose pull
