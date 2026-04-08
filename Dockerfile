@@ -28,4 +28,7 @@ COPY --from=frontend-build /frontend/dist ./frontend/dist
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --proxy-headers: trust X-Forwarded-Proto / Host from Nginx (HTTPS termination).
+# --forwarded-allow-ips: Docker bridge gateway is often not 127.0.0.1; * is OK when
+# only a trusted reverse proxy on the host can reach this port.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

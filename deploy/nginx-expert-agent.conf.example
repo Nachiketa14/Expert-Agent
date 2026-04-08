@@ -1,0 +1,36 @@
+# Expert Agent — Nginx → Docker :8000 (use with a real DNS hostname + Certbot)
+#
+# NOT for bare public IP — use nginx-public-ip.conf.example + deployment-public-ip.md instead.
+#
+# 1. Set server_name to YOUR domain (e.g. expert-agent.example.com)
+# 2. DNS A record → this host’s public IP
+# 3. Docker: -p 127.0.0.1:8000:8000
+# 4. sudo cp ... /etc/nginx/conf.d/expert-agent.conf  (edit server_name first)
+# 5. sudo certbot --nginx -d YOUR_DOMAIN
+
+upstream expert_agent_app {
+    server 127.0.0.1:8000;
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name YOUR_DOMAIN_NAME;
+
+    client_max_body_size 50M;
+
+    location / {
+        proxy_pass http://expert_agent_app;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}
+
+# After: sudo certbot --nginx -d YOUR_DOMAIN_NAME

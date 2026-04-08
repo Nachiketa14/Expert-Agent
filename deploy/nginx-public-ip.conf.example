@@ -1,0 +1,45 @@
+# Expert Agent — HTTPS using the EC2 public IP only (no DNS / no domain)
+#
+# Uses direct proxy_pass (no upstream block) so this file does NOT collide with
+# other conf.d snippets that define upstream expert_agent_app (e.g. old wdts-*.conf).
+#
+# Browsers will show a security warning for self-signed certificates until you trust
+# the cert or switch to a real domain + Let's Encrypt.
+#
+# 1. Replace YOUR_PUBLIC_IP below — must match the IP users type in the browser.
+# 2. Generate TLS key + cert (see docs/deployment-public-ip.md).
+# 3. Docker: -p 127.0.0.1:8000:8000
+# 4. If you see "duplicate upstream expert_agent_app", remove other Expert Agent
+#    configs: sudo rm /etc/nginx/conf.d/wdts-expert-agent.conf
+# 5. sudo cp ... /etc/nginx/conf.d/expert-agent.conf && sed ... && nginx -t && reload
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name YOUR_PUBLIC_IP;
+
+    return 301 https://$server_name$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name YOUR_PUBLIC_IP;
+
+    ssl_certificate     /etc/nginx/ssl/expert-agent.crt;
+    ssl_certificate_key /etc/nginx/ssl/expert-agent.key;
+
+    client_max_body_size 50M;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}
