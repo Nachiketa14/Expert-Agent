@@ -5,29 +5,25 @@ echo "Checking TLS certificate..."
 CERT_NAME="expertagent.aiwdts.com"
 DOMAIN="expertagent.aiwdts.com"
 LE_EMAIL="${LETSENCRYPT_EMAIL:-admin@aiwdts.com}"
+CERT_PATH="/etc/letsencrypt/live/${CERT_NAME}/fullchain.pem"
 
-ensure_cert() {
-  # If the cert does not exist yet, create it
-  if ! certbot certificates --cert-name "$CERT_NAME" >/dev/null 2>&1; then
-    echo "Certificate not found. Creating new certificate..."
-    certbot certonly \
-      --nginx \
-      --non-interactive \
-      --agree-tos \
-      -m "$LE_EMAIL" \
-      -d "$DOMAIN" \
-      --cert-name "$CERT_NAME"
-    return
-  fi
-
-  # Read expiry date and renew only when <= 10 days remain
-  EXPIRY_LINE="$(certbot certificates --cert-name "$CERT_NAME" | awk -F': ' '/Expiry Date/ {print $2; exit}')"
-  if [ -z "$EXPIRY_LINE" ]; then
-    echo "ERROR: Could not determine certificate expiry date"
+if [ ! -f "$CERT_PATH" ]; then
+  echo "Certificate not found. Creating new certificate..."
+  certbot certonly \
+    --nginx \
+    --non-interactive \
+    --agree-tos \
+    -m "$LE_EMAIL" \
+    -d "$DOMAIN" \
+    --cert-name "$CERT_NAME"
+else
+  EXPIRY_DATE="$(openssl x509 -enddate -noout -in "$CERT_PATH" | cut -d= -f2)"
+  if [ -z "$EXPIRY_DATE" ]; then
+    echo "ERROR: Could not read certificate expiry date"
     exit 1
   fi
 
-  EXPIRY_EPOCH="$(date -d "$EXPIRY_LINE" +%s)"
+  EXPIRY_EPOCH="$(date -d "$EXPIRY_DATE" +%s)"
   NOW_EPOCH="$(date +%s)"
   DAYS_LEFT=$(( (EXPIRY_EPOCH - NOW_EPOCH) / 86400 ))
 
@@ -37,11 +33,9 @@ ensure_cert() {
     echo "Renewing certificate..."
     certbot renew --non-interactive
   else
-    echo "Certificate is valid for more than 10 days. Skipping renewal."
+    echo "Certificate is still valid. Skipping renewal."
   fi
-}
-
-ensure_cert
+fi
 
 echo "Reloading Nginx..."
 systemctl reload nginx
