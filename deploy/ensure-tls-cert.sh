@@ -4,19 +4,19 @@ echo "Checking TLS certificate..."
 
 CERT_NAME="expertagent.aiwdts.com"
 DOMAIN="expertagent.aiwdts.com"
-LE_EMAIL="${LETSENCRYPT_EMAIL:-admin@aiwdts.com}"
 CERT_PATH="/etc/letsencrypt/live/${CERT_NAME}/fullchain.pem"
 
-if [ ! -f "$CERT_PATH" ]; then
-  echo "Certificate not found. Creating new certificate..."
-  certbot certonly \
-    --nginx \
-    --non-interactive \
-    --agree-tos \
-    -m "$LE_EMAIL" \
-    -d "$DOMAIN" \
-    --cert-name "$CERT_NAME"
-else
+ensure_cert() {
+  if [ ! -f "$CERT_PATH" ]; then
+    echo "Certificate not found. Creating new certificate..."
+    certbot --nginx \
+      --non-interactive \
+      --agree-tos \
+      -d "$DOMAIN" \
+      --cert-name "$CERT_NAME"
+    return
+  fi
+
   EXPIRY_DATE="$(openssl x509 -enddate -noout -in "$CERT_PATH" | cut -d= -f2)"
   if [ -z "$EXPIRY_DATE" ]; then
     echo "ERROR: Could not read certificate expiry date"
@@ -31,11 +31,13 @@ else
 
   if [ "$DAYS_LEFT" -le 10 ]; then
     echo "Renewing certificate..."
-    certbot renew --non-interactive
+    certbot renew --cert-name "$CERT_NAME" --non-interactive
   else
     echo "Certificate is still valid. Skipping renewal."
   fi
-fi
+}
+
+ensure_cert
 
 echo "Reloading Nginx..."
 systemctl reload nginx
