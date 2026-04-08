@@ -34,3 +34,4 @@ artifacts:
     - docker-compose.yml
     - deploy.sh
     - image.env
+    - deploy/**/*
