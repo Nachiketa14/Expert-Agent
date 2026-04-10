@@ -1,22 +1,36 @@
-# Expert Agent — Nginx → Docker :8000 (use with a real DNS hostname + Certbot)
+# Expert Agent — HTTPS with Let's Encrypt certificate
+# Domain: expertagent.aiwdts.com
 #
-# NOT for bare public IP — use nginx-public-ip.conf.example + deployment-public-ip.md instead.
-#
-# 1. Set server_name to YOUR domain (e.g. expert-agent.example.com)
-# 2. DNS A record → this host’s public IP
-# 3. Docker: -p 127.0.0.1:8000:8000
-# 4. sudo cp ... /etc/nginx/conf.d/expert-agent.conf  (edit server_name first)
-# 5. sudo certbot --nginx -d YOUR_DOMAIN
+# Installation:
+# 1. sudo cp deploy/nginx-expert-agent.conf.example /etc/nginx/conf.d/expert-agent.conf
+# 2. sudo nginx -t && sudo systemctl reload nginx
 
 upstream expert_agent_app {
     server 127.0.0.1:8000;
-    keepalive 32;
+    keepalive 16;
 }
 
 server {
+    if ($host = expertagent.aiwdts.com) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+
     listen 80;
     listen [::]:80;
-    server_name YOUR_DOMAIN_NAME;
+    server_name expertagent.aiwdts.com;
+
+    return 301 https://expertagent.aiwdts.com$request_uri;
+
+
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name expertagent.aiwdts.com;
+    ssl_certificate /etc/letsencrypt/live/expertagent.aiwdts.com/fullchain.pem; # managed by Certbot
+    ssl_certificate_key /etc/letsencrypt/live/expertagent.aiwdts.com/privkey.pem; # managed by Certbot
 
     client_max_body_size 50M;
 
@@ -31,6 +45,5 @@ server {
         proxy_read_timeout 300s;
         proxy_send_timeout 300s;
     }
-}
 
-# After: sudo certbot --nginx -d YOUR_DOMAIN_NAME
+}
