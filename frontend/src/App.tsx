@@ -1,7 +1,7 @@
 import SearchIcon from '@mui/icons-material/Search'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Box, Button, Card, CardContent, Chip, FormControl, IconButton, InputAdornment, InputLabel, MenuItem, Select, Snackbar, Stack, Tab, Tabs, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, FormControl, IconButton, InputAdornment, InputLabel, MenuItem, Select, Snackbar, Stack, Tab, Tabs, TextField, Typography } from '@mui/material'
 import { ThemeProvider, createTheme } from '@mui/material/styles'
 
 import './App.css'
@@ -206,6 +206,7 @@ export default function App() {
   const [operatorName, setOperatorName] = useState('')
   const [authEnabled, setAuthEnabled] = useState(false)
   const [authLoading, setAuthLoading] = useState(false)
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true)
   const [authClient, setAuthClient] = useState<EntraAuthClient | null>(null)
   const [identitySession, setIdentitySession] = useState<IdentitySession | null>(null)
   const [identityAudit, setIdentityAudit] = useState<IdentityAuditEvent[]>([])
@@ -570,6 +571,7 @@ export default function App() {
           setIdentityProvider(() => session)
           setIdentitySession(session)
           setIdentityAudit(await fetchIdentityAudit(20))
+          setIsCheckingAuth(false)
         } else {
           setAuthClient(null)
           setAccessTokenProvider(null)
@@ -603,6 +605,7 @@ export default function App() {
                   roles: [],
                   scopes: [],
                 })
+                setIsCheckingAuth(false)
               } else {
                 // Session invalid - clear storage and redirect to login
                 localStorage.removeItem('expert_agent_session_token')
@@ -2075,6 +2078,28 @@ export default function App() {
     } finally {
       setSavingArtifactReviewId(null)
     }
+  }
+
+  if (isCheckingAuth) {
+    return (
+      <ThemeProvider theme={theme}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            height: '100vh',
+            backgroundColor: '#A32136',
+          }}
+        >
+          <CircularProgress sx={{ color: 'white', mb: 2 }} size={48} />
+          <Typography sx={{ color: 'white', fontSize: '1.1rem' }}>
+            Verifying authentication...
+          </Typography>
+        </Box>
+      </ThemeProvider>
+    )
   }
 
   return (

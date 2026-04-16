@@ -2,16 +2,20 @@
 AWS Cognito Service for user authentication.
 Handles signup, email verification, and signin.
 Configuration is loaded from environment variables (populated by deploy.sh from SSM).
+Uses Cognito Groups for app-specific access control.
 """
 
 import base64
 import hashlib
 import hmac
 import os
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import boto3
 from botocore.exceptions import ClientError
+
+# Group name for Expert Agent app access
+EXPERT_AGENT_GROUP = "ExpertAgentUsers"
 
 
 class CognitoService:
@@ -48,6 +52,86 @@ class CognitoService:
             digestmod=hashlib.sha256,
         ).digest()
         return base64.b64encode(dig).decode()
+
+    def add_user_to_group(self, username: str, group_name: str = EXPERT_AGENT_GROUP) -> Tuple[bool, str]:
+        """
+        Add a user to a Cognito group.
+        
+        Args:
+            username: The username to add to the group
+            group_name: The group name (defaults to ExpertAgentUsers)
+            
+        Returns:
+            Tuple of (success, message)
+        """
+        try:
+            self.client.admin_add_user_to_group(
+                UserPoolId=self.user_pool_id,
+                Username=username,
+                GroupName=group_name,
+            )
+            print(f"[Cognito] Added user '{username}' to group '{group_name}'")
+            return True, f"User added to {group_name} group."
+        except ClientError as e:
+            error_code = e.response["Error"]["Code"]
+            error_message = e.response["Error"]["Message"]
+            print(f"[Cognito AddToGroup Error] Code: {error_code}, Message: {error_message}")
+            
+            if error_code == "ResourceNotFoundException":
+                return False, f"Group '{group_name}' does not exist. Please create it first."
+            elif error_code == "UserNotFoundException":
+                return False, "User not found."
+            else:
+                return False, f"Failed to add user to group: {error_message}"
+        except Exception as e:
+            print(f"[Cognito AddToGroup Exception] {str(e)}")
+            return False, f"Failed to add user to group: {str(e)}"
+
+    def get_user_groups(self, username: str) -> Tuple[bool, str, List[str]]:
+        """
+        Get the list of groups a user belongs to.
+        
+        Args:
+            username: The username to check
+            
+        Returns:
+            Tuple of (success, message, list_of_group_names)
+        """
+        try:
+            response = self.client.admin_list_groups_for_user(
+                UserPoolId=self.user_pool_id,
+                Username=username,
+            )
+            groups = [g["GroupName"] for g in response.get("Groups", [])]
+            return True, "Groups retrieved successfully.", groups
+        except ClientError as e:
+            error_code = e.response["Error"]["Code"]
+            error_message = e.response["Error"]["Message"]
+            print(f"[Cognito ListGroups Error] Code: {error_code}, Message: {error_message}")
+            
+            if error_code == "UserNotFoundException":
+                return False, "User not found.", []
+            else:
+                return False, f"Failed to get user groups: {error_message}", []
+        except Exception as e:
+            print(f"[Cognito ListGroups Exception] {str(e)}")
+            return False, f"Failed to get user groups: {str(e)}", []
+
+    def is_user_in_group(self, username: str, group_name: str = EXPERT_AGENT_GROUP) -> bool:
+        """
+        Check if a user belongs to a specific group.
+        
+        Args:
+            username: The username to check
+            group_name: The group name to check for (defaults to ExpertAgentUsers)
+            
+        Returns:
+            True if user is in the group, False otherwise
+        """
+        success, _, groups = self.get_user_groups(username)
+        if not success:
+            return False
+        return group_name in groups
 
     def sign_up(
         self, username: str, password: str, email: str, name: str
@@ -106,6 +190,7 @@ class CognitoService:
     def confirm_sign_up(self, username: str, confirmation_code: str) -> Tuple[bool, str]:
         """
         Confirm user registration with verification code.
+        After successful verification, automatically adds user to ExpertAgentUsers group.
         
         Returns:
             Tuple of (success, message)
@@ -122,6 +207,13 @@ class CognitoService:
                 params["SecretHash"] = secret_hash
 
             self.client.confirm_sign_up(**params)
+            
+            # Add user to ExpertAgentUsers group for app-specific access control
+            group_success, group_message = self.add_user_to_group(username, EXPERT_AGENT_GROUP)
+            if not group_success:
+                print(f"[Cognito] Warning: User verified but failed to add to group: {group_message}")
+                # Still return success - user can sign in but admin may need to add to group manually
+            
             return True, "Email verified successfully. You can now sign in."
 
         except ClientError as e:
@@ -177,6 +269,7 @@ class CognitoService:
     def sign_in(self, username: str, password: str) -> Tuple[bool, str, Optional[Dict]]:
         """
         Authenticate user with Cognito.
+        Verifies user belongs to ExpertAgentUsers group for app-specific access control.
         
         Returns:
             Tuple of (success, message, user_info)
@@ -208,6 +301,12 @@ class CognitoService:
             access_token = response["AuthenticationResult"]["AccessToken"]
             user_response = self.client.get_user(AccessToken=access_token)
 
+            # Check if user belongs to ExpertAgentUsers group
+            actual_username = user_response.get("Username", username)
+            if not self.is_user_in_group(actual_username, EXPERT_AGENT_GROUP):
+                print(f"[Cognito] Access denied: User '{actual_username}' is not in '{EXPERT_AGENT_GROUP}' group")
+                return False, "Access denied. You don't have permission to access Expert Agent. Please sign up through this application or contact an administrator.", None
+
             user_info = {"sub": None, "email": None, "name": None}
             for attr in user_response.get("UserAttributes", []):
                 if attr["Name"] == "sub":
@@ -217,7 +316,7 @@ class CognitoService:
                 elif attr["Name"] == "name":
                     user_info["name"] = attr["Value"]
 
-            user_info["username"] = user_response.get("Username", username)
+            user_info["username"] = actual_username
 
             return True, "Sign in successful.", user_info
 
