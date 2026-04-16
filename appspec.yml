@@ -9,10 +9,6 @@ files:
     overwrite: true
 
 permissions:
-  - object: /opt/expert-agent
-    pattern: "**"
-    owner: root
-    group: root
   - object: /opt/expert-agent/deploy.sh
     mode: 755
     owner: root
