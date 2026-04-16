@@ -572,10 +572,76 @@ export default function App() {
           setIdentityAudit(await fetchIdentityAudit(20))
         } else {
           setAuthClient(null)
-          setIdentitySession(null)
-          setIdentityAudit([])
           setAccessTokenProvider(null)
           setIdentityProvider(null)
+          setIdentityAudit([])
+          
+          // Check for Cognito session token and validate it
+          const sessionToken = localStorage.getItem('expert_agent_session_token')
+          const cognitoUserStr = localStorage.getItem('expert_agent_user')
+          
+          if (sessionToken) {
+            try {
+              // Validate session with server
+              const validateResponse = await fetch('/api/session/validate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_token: sessionToken }),
+              })
+              const validateData = await validateResponse.json()
+              
+              if (validateData.valid && validateData.session) {
+                setIdentitySession({
+                  authenticated: true,
+                  provider: 'cognito',
+                  display_name: validateData.session.name || '',
+                  email: validateData.session.email || '',
+                  username: validateData.session.username || '',
+                  actor_name: validateData.session.name || validateData.session.username || validateData.session.email || '',
+                  tenant_id: '',
+                  object_id: '',
+                  subject: validateData.session.user_sub || '',
+                  roles: [],
+                  scopes: [],
+                })
+              } else {
+                // Session invalid - clear storage and redirect to login
+                localStorage.removeItem('expert_agent_session_token')
+                localStorage.removeItem('expert_agent_user')
+                setIdentitySession(null)
+              }
+            } catch {
+              // Validation failed - try to use cached user info as fallback
+              if (cognitoUserStr) {
+                try {
+                  const cognitoUser = JSON.parse(cognitoUserStr)
+                  setIdentitySession({
+                    authenticated: true,
+                    provider: 'cognito',
+                    display_name: cognitoUser.name || '',
+                    email: cognitoUser.email || '',
+                    username: cognitoUser.username || '',
+                    actor_name: cognitoUser.name || cognitoUser.username || cognitoUser.email || '',
+                    tenant_id: '',
+                    object_id: '',
+                    subject: cognitoUser.sub || '',
+                    roles: [],
+                    scopes: [],
+                  })
+                } catch {
+                  setIdentitySession(null)
+                }
+              } else {
+                setIdentitySession(null)
+              }
+            }
+          } else if (cognitoUserStr) {
+            // No session token but has cached user - redirect to login
+            localStorage.removeItem('expert_agent_user')
+            setIdentitySession(null)
+          } else {
+            setIdentitySession(null)
+          }
         }
 
         await populateWorkspaceDirectory()
@@ -657,7 +723,11 @@ export default function App() {
   }
 
   async function handleSignIn() {
-    if (!authClient) return
+    // If no Entra auth client, redirect to Cognito login
+    if (!authClient) {
+      window.location.href = '/login'
+      return
+    }
     setAuthLoading(true)
     try {
       await authClient.signIn()
@@ -681,6 +751,27 @@ export default function App() {
   }
 
   async function handleSignOut() {
+    // Handle Cognito sign out
+    const sessionToken = localStorage.getItem('expert_agent_session_token')
+    if (sessionToken && !authClient) {
+      try {
+        // Call server to invalidate session
+        await fetch('/api/session/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_token: sessionToken }),
+        })
+      } catch {
+        // Continue with logout even if server call fails
+      }
+      localStorage.removeItem('expert_agent_session_token')
+      localStorage.removeItem('expert_agent_user')
+      setIdentitySession(null)
+      window.location.href = '/login'
+      return
+    }
+    
+    // Handle Entra ID sign out
     if (!authClient) return
     setAuthLoading(true)
     try {

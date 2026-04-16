@@ -135,6 +135,7 @@ def is_public_api_path(path: str) -> bool:
         path in {"/health", "/api/config", "/login"} 
         or path.startswith("/webhooks/")
         or path.startswith("/api/cognito/")
+        or path.startswith("/api/session/")
     )
 
 

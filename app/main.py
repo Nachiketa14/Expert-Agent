@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from app.agent import ExpertAgent
 from app.auth import EntraTokenValidator, actor_name_from_request, authenticate_request, identity_payload, is_public_api_path
 from app.cognito_service import get_cognito_service, is_cognito_configured
+from app.session_auth import get_session_manager, UserSession
 from app.artifacts import build_artifact_content
 from app.config import settings
 from app.confluence_publish import create_artifact_page_in_confluence, extract_confluence_target, publish_artifact_to_confluence
@@ -117,6 +118,14 @@ class CognitoResetPasswordRequest(BaseModel):
     username: str
     code: str
     new_password: str
+
+
+class SessionLogoutRequest(BaseModel):
+    session_token: str
+
+
+class SessionValidateRequest(BaseModel):
+    session_token: str
 
 
 class SMEProfileRequest(BaseModel):
@@ -921,12 +930,24 @@ def cognito_resend_code(request: CognitoResendCodeRequest) -> dict[str, object]:
 def cognito_signin(request: CognitoSigninRequest) -> dict[str, object]:
     if not is_cognito_configured():
         raise HTTPException(status_code=503, detail="Cognito authentication is not configured.")
-    
+
     cognito = get_cognito_service()
     success, message, user_info = cognito.sign_in(
         username=request.username,
         password=request.password
     )
+    
+    if success and user_info:
+        # Create a session for the authenticated user
+        session_manager = get_session_manager()
+        session = session_manager.create_session(
+            user_sub=user_info.get("sub", ""),
+            username=user_info.get("username", request.username),
+            email=user_info.get("email", ""),
+            name=user_info.get("name", ""),
+        )
+        user_info["session_token"] = session.session_token
+    
     return {"success": success, "message": message, "user_info": user_info}
 
 
@@ -944,7 +965,7 @@ def cognito_forgot_password(request: CognitoForgotPasswordRequest) -> dict[str, 
 def cognito_reset_password(request: CognitoResetPasswordRequest) -> dict[str, object]:
     if not is_cognito_configured():
         raise HTTPException(status_code=503, detail="Cognito authentication is not configured.")
-    
+
     cognito = get_cognito_service()
     success, message = cognito.confirm_forgot_password(
         username=request.username,
@@ -952,6 +973,70 @@ def cognito_reset_password(request: CognitoResetPasswordRequest) -> dict[str, ob
         new_password=request.new_password
     )
     return {"success": success, "message": message}
+
+
+# ============================================
+# Session Management Endpoints
+# ============================================
+
+@app.post("/api/session/validate")
+def session_validate(request: SessionValidateRequest) -> dict[str, object]:
+    """Validate a session token and return session info if valid."""
+    session_manager = get_session_manager()
+    session = session_manager.validate_session(request.session_token)
+    
+    if session:
+        return {
+            "valid": True,
+            "session": {
+                "username": session.username,
+                "email": session.email,
+                "name": session.name,
+                "user_sub": session.user_sub,
+            }
+        }
+    return {"valid": False, "session": None}
+
+
+@app.post("/api/session/logout")
+def session_logout(request: SessionLogoutRequest) -> dict[str, object]:
+    """Logout and invalidate a session token."""
+    session_manager = get_session_manager()
+    removed = session_manager.remove_session(request.session_token)
+    return {"success": removed, "message": "Logged out successfully." if removed else "Session not found."}
+
+
+@app.get("/api/session/info")
+def session_info(request: Request) -> dict[str, object]:
+    """Get current session info from header or query param."""
+    session_token = request.headers.get("X-Session-Token", "")
+    if not session_token:
+        session_token = request.query_params.get("session_token", "")
+    
+    if not session_token:
+        return {"authenticated": False, "session": None}
+    
+    session_manager = get_session_manager()
+    session = session_manager.validate_session(session_token)
+    
+    if session:
+        return {
+            "authenticated": True,
+            "session": {
+                "username": session.username,
+                "email": session.email,
+                "name": session.name,
+                "user_sub": session.user_sub,
+            }
+        }
+    return {"authenticated": False, "session": None}
+
+
+@app.get("/api/session/active-count")
+def session_active_count() -> dict[str, object]:
+    """Get the count of active sessions (admin info)."""
+    session_manager = get_session_manager()
+    return {"active_sessions": session_manager.get_active_sessions_count()}
 
 
 @app.post("/api/chat")

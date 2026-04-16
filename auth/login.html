@@ -312,7 +312,11 @@
 
                 if (data.success) {
                     if (data.user_info) {
+                        // Store user info and session token
                         localStorage.setItem('expert_agent_user', JSON.stringify(data.user_info));
+                        if (data.user_info.session_token) {
+                            localStorage.setItem('expert_agent_session_token', data.user_info.session_token);
+                        }
                     }
                     showMessage(data.message + ' Redirecting...');
                     setTimeout(() => {
