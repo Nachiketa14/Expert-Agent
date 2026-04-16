@@ -1,6 +1,7 @@
 """
 AWS Cognito Service for user authentication.
 Handles signup, email verification, and signin.
+Configuration is loaded from environment variables (populated by deploy.sh from SSM).
 """
 
 import base64
@@ -23,13 +24,14 @@ class CognitoService:
         self.region = (os.getenv("COGNITO_REGION") or "ap-south-1").strip()
 
         if not all([self.user_pool_id, self.client_id]):
-            raise ValueError("Cognito configuration missing. Check COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID in .env")
+            raise ValueError(
+                "Cognito configuration missing. "
+                "Run deploy.sh to fetch from Parameter Store, or set COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID in .env"
+            )
 
         self.client = boto3.client(
             "cognito-idp",
             region_name=self.region,
-            aws_access_key_id=os.getenv("AWS_ACCESS_KEY_ID"),
-            aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY"),
         )
         
         print(f"[Cognito] Pool: {self.user_pool_id}, Client: {self.client_id[:8]}..., Secret configured: {bool(self.client_secret)}")
