@@ -20,6 +20,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+COPY auth ./auth
 COPY business-case-interviewer ./business-case-interviewer
 COPY decomposition-skill ./decomposition-skill
 COPY docs ./docs
