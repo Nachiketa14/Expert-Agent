@@ -608,39 +608,21 @@ export default function App() {
                 // Session invalid - clear storage and redirect to login
                 localStorage.removeItem('expert_agent_session_token')
                 localStorage.removeItem('expert_agent_user')
-                setIdentitySession(null)
+                window.location.href = '/login'
+                return
               }
             } catch {
-              // Validation failed - try to use cached user info as fallback
-              if (cognitoUserStr) {
-                try {
-                  const cognitoUser = JSON.parse(cognitoUserStr)
-                  setIdentitySession({
-                    authenticated: true,
-                    provider: 'cognito',
-                    display_name: cognitoUser.name || '',
-                    email: cognitoUser.email || '',
-                    username: cognitoUser.username || '',
-                    actor_name: cognitoUser.name || cognitoUser.username || cognitoUser.email || '',
-                    tenant_id: '',
-                    object_id: '',
-                    subject: cognitoUser.sub || '',
-                    roles: [],
-                    scopes: [],
-                  })
-                } catch {
-                  setIdentitySession(null)
-                }
-              } else {
-                setIdentitySession(null)
-              }
+              // Validation failed - redirect to login
+              localStorage.removeItem('expert_agent_session_token')
+              localStorage.removeItem('expert_agent_user')
+              window.location.href = '/login'
+              return
             }
-          } else if (cognitoUserStr) {
-            // No session token but has cached user - redirect to login
-            localStorage.removeItem('expert_agent_user')
-            setIdentitySession(null)
           } else {
-            setIdentitySession(null)
+            // No session token - redirect to login
+            localStorage.removeItem('expert_agent_user')
+            window.location.href = '/login'
+            return
           }
         }
 
