@@ -578,7 +578,6 @@ export default function App() {
           
           // Check for Cognito session token and validate it
           const sessionToken = localStorage.getItem('expert_agent_session_token')
-          const cognitoUserStr = localStorage.getItem('expert_agent_user')
           
           if (sessionToken) {
             try {
