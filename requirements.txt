@@ -7,3 +7,4 @@ pypdf==5.4.0
 twilio==9.5.2
 httpx==0.28.1
 PyJWT[crypto]==2.10.1
+boto3==1.35.99

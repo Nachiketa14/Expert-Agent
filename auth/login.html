@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Expert Agent - Login</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .spinner { border: 2px solid #374151; border-top: 2px solid #22d3ee; border-radius: 50%; width: 16px; height: 16px; animation: spin 1s linear infinite; display: inline-block; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100">
+    <div class="mx-auto flex min-h-screen max-w-4xl items-center justify-center px-6 py-8">
+        <div class="w-full max-w-md">
+            <div class="mb-8 text-center">
+                <h1 class="text-3xl font-bold text-cyan-400">Expert Agent</h1>
+                <p class="mt-2 text-slate-400">Sign in to continue</p>
+            </div>
+
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-xl">
+                <!-- Tabs -->
+                <div class="mb-6 flex border-b border-slate-700">
+                    <button id="signinTab" onclick="showTab('signin')" class="flex-1 border-b-2 border-cyan-400 pb-3 text-center text-cyan-400 font-medium">Sign In</button>
+                    <button id="signupTab" onclick="showTab('signup')" class="flex-1 border-b-2 border-transparent pb-3 text-center text-slate-400 hover:text-slate-200">Sign Up</button>
+                </div>
+
+                <!-- Sign In Form -->
+                <form id="signinForm" onsubmit="handleSignin(event)">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="mb-1 block text-sm text-slate-300">Email</label>
+                            <input type="email" id="signinEmail" required
+                                class="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                placeholder="you@wdtablesystems.com">
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-sm text-slate-300">Password</label>
+                            <input type="password" id="signinPassword" required
+                                class="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                placeholder="••••••••">
+                        </div>
+                        <button type="submit" id="signinBtn"
+                            class="w-full rounded-lg bg-cyan-600 px-4 py-3 font-medium text-white hover:bg-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-50">
+                            Sign In
+                        </button>
+                        <div class="text-center">
+                            <button type="button" onclick="showForgotPassword()" class="text-sm text-cyan-400 hover:text-cyan-300">Forgot password?</button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- Sign Up Form -->
+                <form id="signupForm" class="hidden" onsubmit="handleSignup(event)">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="mb-1 block text-sm text-slate-300">Full Name</label>
+                            <input type="text" id="signupName" required
+                                class="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                placeholder="John Doe">
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-sm text-slate-300">Email</label>
+                            <input type="email" id="signupEmail" required
+                                class="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                placeholder="you@wdtablesystems.com">
+                            <p class="mt-1 text-xs text-slate-500">Must be a @wdtablesystems.com email</p>
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-sm text-slate-300">Password</label>
+                            <input type="password" id="signupPassword" required minlength="8"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                placeholder="••••••••">
+                            <p class="mt-1 text-xs text-slate-500">Min 8 chars with uppercase, lowercase, number & special char</p>
+                        </div>
+                        <button type="submit" id="signupBtn"
+                            class="w-full rounded-lg bg-cyan-600 px-4 py-3 font-medium text-white hover:bg-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-50">
+                            Create Account
+                        </button>
+                    </div>
+                </form>
+
+                <!-- OTP Verification Form -->
+                <form id="otpForm" class="hidden" onsubmit="handleVerify(event)">
+                    <div class="space-y-4">
+                        <div class="text-center">
+                            <p class="text-slate-300">Enter the verification code sent to</p>
+                            <p id="otpEmail" class="font-medium text-cyan-400"></p>
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-sm text-slate-300">Verification Code</label>
+                            <input type="text" id="otpCode" required maxlength="6" pattern="[0-9]{6}"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-center text-2xl tracking-widest text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                placeholder="000000">
+                        </div>
+                        <button type="submit" id="verifyBtn"
+                            class="w-full rounded-lg bg-cyan-600 px-4 py-3 font-medium text-white hover:bg-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-50">
+                            Verify Email
+                        </button>
+                        <div class="text-center">
+                            <button type="button" onclick="resendCode()" id="resendBtn" class="text-sm text-cyan-400 hover:text-cyan-300">Resend code</button>
+                        </div>
+                        <div class="text-center">
+                            <button type="button" onclick="backToSignup()" class="text-sm text-slate-400 hover:text-slate-300">Back to sign up</button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- Forgot Password Form -->
+                <form id="forgotForm" class="hidden" onsubmit="handleForgotPassword(event)">
+                    <div class="space-y-4">
+                        <div class="text-center">
+                            <p class="text-slate-300">Enter your email to reset password</p>
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-sm text-slate-300">Email</label>
+                            <input type="email" id="forgotEmail" required
+                                class="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                placeholder="you@wdtablesystems.com">
+                        </div>
+                        <button type="submit" id="forgotBtn"
+                            class="w-full rounded-lg bg-cyan-600 px-4 py-3 font-medium text-white hover:bg-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-50">
+                            Send Reset Code
+                        </button>
+                        <div class="text-center">
+                            <button type="button" onclick="showTab('signin')" class="text-sm text-slate-400 hover:text-slate-300">Back to sign in</button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- Reset Password Form -->
+                <form id="resetForm" class="hidden" onsubmit="handleResetPassword(event)">
+                    <div class="space-y-4">
+                        <div class="text-center">
+                            <p class="text-slate-300">Enter the code sent to your email</p>
+                            <p id="resetEmail" class="font-medium text-cyan-400"></p>
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-sm text-slate-300">Reset Code</label>
+                            <input type="text" id="resetCode" required maxlength="6" pattern="[0-9]{6}"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-center text-2xl tracking-widest text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                placeholder="000000">
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-sm text-slate-300">New Password</label>
+                            <input type="password" id="resetPassword" required minlength="8"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                placeholder="••••••••">
+                        </div>
+                        <button type="submit" id="resetBtn"
+                            class="w-full rounded-lg bg-cyan-600 px-4 py-3 font-medium text-white hover:bg-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-50">
+                            Reset Password
+                        </button>
+                        <div class="text-center">
+                            <button type="button" onclick="showTab('signin')" class="text-sm text-slate-400 hover:text-slate-300">Back to sign in</button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- Message Display -->
+                <div id="messageBox" class="mt-4 hidden rounded-lg p-3 text-center text-sm"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let pendingUsername = '';
+        let pendingEmail = '';
+
+        function showTab(tab) {
+            const forms = ['signinForm', 'signupForm', 'otpForm', 'forgotForm', 'resetForm'];
+            forms.forEach(f => document.getElementById(f).classList.add('hidden'));
+            
+            if (tab === 'signin') {
+                document.getElementById('signinForm').classList.remove('hidden');
+                document.getElementById('signinTab').classList.add('border-cyan-400', 'text-cyan-400');
+                document.getElementById('signinTab').classList.remove('border-transparent', 'text-slate-400');
+                document.getElementById('signupTab').classList.remove('border-cyan-400', 'text-cyan-400');
+                document.getElementById('signupTab').classList.add('border-transparent', 'text-slate-400');
+            } else if (tab === 'signup') {
+                document.getElementById('signupForm').classList.remove('hidden');
+                document.getElementById('signupTab').classList.add('border-cyan-400', 'text-cyan-400');
+                document.getElementById('signupTab').classList.remove('border-transparent', 'text-slate-400');
+                document.getElementById('signinTab').classList.remove('border-cyan-400', 'text-cyan-400');
+                document.getElementById('signinTab').classList.add('border-transparent', 'text-slate-400');
+            }
+            hideMessage();
+        }
+
+        function showOtpForm(email) {
+            const forms = ['signinForm', 'signupForm', 'forgotForm', 'resetForm'];
+            forms.forEach(f => document.getElementById(f).classList.add('hidden'));
+            document.getElementById('otpForm').classList.remove('hidden');
+            document.getElementById('otpEmail').textContent = email;
+            document.getElementById('otpCode').value = '';
+            document.getElementById('otpCode').focus();
+        }
+
+        function showForgotPassword() {
+            const forms = ['signinForm', 'signupForm', 'otpForm', 'resetForm'];
+            forms.forEach(f => document.getElementById(f).classList.add('hidden'));
+            document.getElementById('forgotForm').classList.remove('hidden');
+            hideMessage();
+        }
+
+        function showResetForm(email) {
+            const forms = ['signinForm', 'signupForm', 'otpForm', 'forgotForm'];
+            forms.forEach(f => document.getElementById(f).classList.add('hidden'));
+            document.getElementById('resetForm').classList.remove('hidden');
+            document.getElementById('resetEmail').textContent = email;
+            document.getElementById('resetCode').value = '';
+            document.getElementById('resetCode').focus();
+        }
+
+        function backToSignup() {
+            showTab('signup');
+        }
+
+        function showMessage(msg, isError = false) {
+            const box = document.getElementById('messageBox');
+            box.textContent = msg;
+            box.classList.remove('hidden', 'bg-red-900/50', 'text-red-300', 'bg-green-900/50', 'text-green-300');
+            if (isError) {
+                box.classList.add('bg-red-900/50', 'text-red-300');
+            } else {
+                box.classList.add('bg-green-900/50', 'text-green-300');
+            }
+        }
+
+        function hideMessage() {
+            document.getElementById('messageBox').classList.add('hidden');
+        }
+
+        function setButtonLoading(btnId, loading) {
+            const btn = document.getElementById(btnId);
+            if (loading) {
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner mr-2"></span>Please wait...';
+            } else {
+                btn.disabled = false;
+                const labels = {
+                    'signinBtn': 'Sign In',
+                    'signupBtn': 'Create Account',
+                    'verifyBtn': 'Verify Email',
+                    'forgotBtn': 'Send Reset Code',
+                    'resetBtn': 'Reset Password',
+                    'resendBtn': 'Resend code'
+                };
+                btn.innerHTML = labels[btnId] || 'Submit';
+            }
+        }
+
+        function validateEmail(email) {
+            if (!email.toLowerCase().endsWith('@wdtablesystems.com')) {
+                showMessage('Only @wdtablesystems.com email addresses are allowed.', true);
+                return false;
+            }
+            return true;
+        }
+
+        async function handleSignin(e) {
+            e.preventDefault();
+            const email = document.getElementById('signinEmail').value.trim();
+            const password = document.getElementById('signinPassword').value;
+
+            if (!validateEmail(email)) return;
+
+            setButtonLoading('signinBtn', true);
+            hideMessage();
+
+            try {
+                const res = await fetch('/api/cognito/signin', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: email, password })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    showMessage('Sign in successful! Redirecting...');
+                    localStorage.setItem('expert_agent_user', JSON.stringify(data.user_info));
+                    setTimeout(() => window.location.href = '/', 1000);
+                } else {
+                    if (data.message && data.message.includes('not verified')) {
+                        pendingUsername = email;
+                        pendingEmail = email;
+                        showOtpForm(email);
+                        showMessage('Please verify your email first.', true);
+                    } else {
+                        showMessage(data.message || 'Sign in failed.', true);
+                    }
+                }
+            } catch (err) {
+                showMessage('Network error. Please try again.', true);
+            } finally {
+                setButtonLoading('signinBtn', false);
+            }
+        }
+
+        async function handleSignup(e) {
+            e.preventDefault();
+            const name = document.getElementById('signupName').value.trim();
+            const email = document.getElementById('signupEmail').value.trim();
+            const password = document.getElementById('signupPassword').value;
+
+            if (!validateEmail(email)) return;
+
+            setButtonLoading('signupBtn', true);
+            hideMessage();
+
+            try {
+                const res = await fetch('/api/cognito/signup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: email, password, email, name })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    pendingUsername = email;
+                    pendingEmail = email;
+                    showOtpForm(email);
+                    showMessage(data.message);
+                } else {
+                    showMessage(data.message || 'Registration failed.', true);
+                }
+            } catch (err) {
+                showMessage('Network error. Please try again.', true);
+            } finally {
+                setButtonLoading('signupBtn', false);
+            }
+        }
+
+        async function handleVerify(e) {
+            e.preventDefault();
+            const code = document.getElementById('otpCode').value.trim();
+
+            if (!pendingUsername) {
+                showMessage('Session expired. Please sign up again.', true);
+                showTab('signup');
+                return;
+            }
+
+            setButtonLoading('verifyBtn', true);
+            hideMessage();
+
+            try {
+                const res = await fetch('/api/cognito/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: pendingUsername, code })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    showMessage('Email verified! Redirecting to sign in...');
+                    setTimeout(() => {
+                        showTab('signin');
+                        document.getElementById('signinEmail').value = pendingEmail;
+                        pendingUsername = '';
+                        pendingEmail = '';
+                    }, 1500);
+                } else {
+                    showMessage(data.message || 'Verification failed.', true);
+                }
+            } catch (err) {
+                showMessage('Network error. Please try again.', true);
+            } finally {
+                setButtonLoading('verifyBtn', false);
+            }
+        }
+
+        async function resendCode() {
+            if (!pendingUsername) {
+                showMessage('Session expired. Please sign up again.', true);
+                showTab('signup');
+                return;
+            }
+
+            setButtonLoading('resendBtn', true);
+            hideMessage();
+
+            try {
+                const res = await fetch('/api/cognito/resend-code', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: pendingUsername })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    showMessage('Verification code sent!');
+                } else {
+                    showMessage(data.message || 'Failed to resend code.', true);
+                }
+            } catch (err) {
+                showMessage('Network error. Please try again.', true);
+            } finally {
+                setButtonLoading('resendBtn', false);
+            }
+        }
+
+        async function handleForgotPassword(e) {
+            e.preventDefault();
+            const email = document.getElementById('forgotEmail').value.trim();
+
+            if (!validateEmail(email)) return;
+
+            setButtonLoading('forgotBtn', true);
+            hideMessage();
+
+            try {
+                const res = await fetch('/api/cognito/forgot-password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: email })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    pendingUsername = email;
+                    pendingEmail = email;
+                    showResetForm(email);
+                    showMessage(data.message);
+                } else {
+                    showMessage(data.message || 'Failed to send reset code.', true);
+                }
+            } catch (err) {
+                showMessage('Network error. Please try again.', true);
+            } finally {
+                setButtonLoading('forgotBtn', false);
+            }
+        }
+
+        async function handleResetPassword(e) {
+            e.preventDefault();
+            const code = document.getElementById('resetCode').value.trim();
+            const newPassword = document.getElementById('resetPassword').value;
+
+            if (!pendingUsername) {
+                showMessage('Session expired. Please try again.', true);
+                showForgotPassword();
+                return;
+            }
+
+            setButtonLoading('resetBtn', true);
+            hideMessage();
+
+            try {
+                const res = await fetch('/api/cognito/reset-password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: pendingUsername, code, new_password: newPassword })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    showMessage('Password reset successful! Redirecting to sign in...');
+                    setTimeout(() => {
+                        showTab('signin');
+                        document.getElementById('signinEmail').value = pendingEmail;
+                        pendingUsername = '';
+                        pendingEmail = '';
+                    }, 1500);
+                } else {
+                    showMessage(data.message || 'Password reset failed.', true);
+                }
+            } catch (err) {
+                showMessage('Network error. Please try again.', true);
+            } finally {
+                setButtonLoading('resetBtn', false);
+            }
+        }
+    </script>
+</body>
+</html>
