@@ -1,7 +1,7 @@
 import SearchIcon from '@mui/icons-material/Search'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Box, Button, Card, CardContent, Chip, FormControl, IconButton, InputAdornment, InputLabel, MenuItem, Select, Snackbar, Stack, Tab, Tabs, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, FormControl, IconButton, InputAdornment, InputLabel, MenuItem, Select, Snackbar, Stack, Tab, Tabs, TextField, Typography } from '@mui/material'
 import { ThemeProvider, createTheme } from '@mui/material/styles'
 
 import './App.css'
@@ -206,6 +206,7 @@ export default function App() {
   const [operatorName, setOperatorName] = useState('')
   const [authEnabled, setAuthEnabled] = useState(false)
   const [authLoading, setAuthLoading] = useState(false)
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true)
   const [authClient, setAuthClient] = useState<EntraAuthClient | null>(null)
   const [identitySession, setIdentitySession] = useState<IdentitySession | null>(null)
   const [identityAudit, setIdentityAudit] = useState<IdentityAuditEvent[]>([])
@@ -570,12 +571,61 @@ export default function App() {
           setIdentityProvider(() => session)
           setIdentitySession(session)
           setIdentityAudit(await fetchIdentityAudit(20))
+          setIsCheckingAuth(false)
         } else {
           setAuthClient(null)
-          setIdentitySession(null)
-          setIdentityAudit([])
           setAccessTokenProvider(null)
           setIdentityProvider(null)
+          setIdentityAudit([])
+          
+          // Check for Cognito session token and validate it
+          const sessionToken = localStorage.getItem('expert_agent_session_token')
+          
+          if (sessionToken) {
+            try {
+              // Validate session with server
+              const validateResponse = await fetch('/api/session/validate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_token: sessionToken }),
+              })
+              const validateData = await validateResponse.json()
+              
+              if (validateData.valid && validateData.session) {
+                setIdentitySession({
+                  authenticated: true,
+                  provider: 'cognito',
+                  display_name: validateData.session.name || '',
+                  email: validateData.session.email || '',
+                  username: validateData.session.username || '',
+                  actor_name: validateData.session.name || validateData.session.username || validateData.session.email || '',
+                  tenant_id: '',
+                  object_id: '',
+                  subject: validateData.session.user_sub || '',
+                  roles: [],
+                  scopes: [],
+                })
+                setIsCheckingAuth(false)
+              } else {
+                // Session invalid - clear storage and redirect to login
+                localStorage.removeItem('expert_agent_session_token')
+                localStorage.removeItem('expert_agent_user')
+                window.location.href = '/login'
+                return
+              }
+            } catch {
+              // Validation failed - redirect to login
+              localStorage.removeItem('expert_agent_session_token')
+              localStorage.removeItem('expert_agent_user')
+              window.location.href = '/login'
+              return
+            }
+          } else {
+            // No session token - redirect to login
+            localStorage.removeItem('expert_agent_user')
+            window.location.href = '/login'
+            return
+          }
         }
 
         await populateWorkspaceDirectory()
@@ -657,7 +707,11 @@ export default function App() {
   }
 
   async function handleSignIn() {
-    if (!authClient) return
+    // If no Entra auth client, redirect to Cognito login
+    if (!authClient) {
+      window.location.href = '/login'
+      return
+    }
     setAuthLoading(true)
     try {
       await authClient.signIn()
@@ -681,6 +735,27 @@ export default function App() {
   }
 
   async function handleSignOut() {
+    // Handle Cognito sign out
+    const sessionToken = localStorage.getItem('expert_agent_session_token')
+    if (sessionToken && !authClient) {
+      try {
+        // Call server to invalidate session
+        await fetch('/api/session/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_token: sessionToken }),
+        })
+      } catch {
+        // Continue with logout even if server call fails
+      }
+      localStorage.removeItem('expert_agent_session_token')
+      localStorage.removeItem('expert_agent_user')
+      setIdentitySession(null)
+      window.location.href = '/login'
+      return
+    }
+    
+    // Handle Entra ID sign out
     if (!authClient) return
     setAuthLoading(true)
     try {
@@ -2003,6 +2078,28 @@ export default function App() {
     } finally {
       setSavingArtifactReviewId(null)
     }
+  }
+
+  if (isCheckingAuth) {
+    return (
+      <ThemeProvider theme={theme}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            height: '100vh',
+            backgroundColor: '#A32136',
+          }}
+        >
+          <CircularProgress sx={{ color: 'white', mb: 2 }} size={48} />
+          <Typography sx={{ color: 'white', fontSize: '1.1rem' }}>
+            Verifying authentication...
+          </Typography>
+        </Box>
+      </ThemeProvider>
+    )
   }
 
   return (

@@ -1,4 +1,7 @@
-import { Box, Button, Chip, Stack, Typography } from '@mui/material'
+import { Box, Button, Chip, Menu, MenuItem, Stack, Typography } from '@mui/material'
+import { useState } from 'react'
+import AccountCircleIcon from '@mui/icons-material/AccountCircle'
+import LogoutIcon from '@mui/icons-material/Logout'
 
 import wdtsWhiteLogo from '../assets/wdts-white-logo.png'
 
@@ -13,6 +16,24 @@ type HeaderProps = {
 }
 
 export function Header({ appVersion = '', authEnabled = false, authLoading = false, identityLabel = '', onOpenFeedback, onSignIn, onSignOut }: HeaderProps) {
+  const [userMenuAnchor, setUserMenuAnchor] = useState<null | HTMLElement>(null)
+  const userMenuOpen = Boolean(userMenuAnchor)
+
+  const handleUserMenuClick = (event: React.MouseEvent<HTMLElement>) => {
+    setUserMenuAnchor(event.currentTarget)
+  }
+
+  const handleUserMenuClose = () => {
+    setUserMenuAnchor(null)
+  }
+
+  const handleLogout = () => {
+    handleUserMenuClose()
+    onSignOut?.()
+  }
+
+  const showAuthControls = authEnabled || identityLabel
+
   return (
     <Box
       component="header"
@@ -70,7 +91,7 @@ export function Header({ appVersion = '', authEnabled = false, authLoading = fal
           </Box>
         </Stack>
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', flex: '1 1 auto' }}>
-          <Stack direction="row" spacing={1} alignItems="center">
+          <Stack direction="row" spacing={1.5} alignItems="center">
             <Button
               variant="contained"
               color="inherit"
@@ -79,44 +100,73 @@ export function Header({ appVersion = '', authEnabled = false, authLoading = fal
             >
               Submit feedback
             </Button>
-            {authEnabled ? (
+            
+            {showAuthControls && identityLabel ? (
               <>
-              {identityLabel ? (
                 <Chip
-                  label={authLoading ? 'Connecting to Microsoft Entra ID' : identityLabel}
-                  color="default"
-                  sx={{ color: '#ffffff', borderColor: 'rgba(255,255,255,0.32)' }}
+                  icon={<AccountCircleIcon sx={{ color: 'rgba(255,255,255,0.9) !important' }} />}
+                  label={authLoading ? 'Connecting...' : identityLabel}
+                  onClick={handleUserMenuClick}
+                  sx={{
+                    color: '#ffffff',
+                    borderColor: 'rgba(255,255,255,0.4)',
+                    backgroundColor: 'rgba(255,255,255,0.1)',
+                    cursor: 'pointer',
+                    '&:hover': {
+                      backgroundColor: 'rgba(255,255,255,0.2)',
+                    },
+                    '& .MuiChip-label': {
+                      fontWeight: 500,
+                    },
+                  }}
                   variant="outlined"
                 />
-              ) : null}
-              {identityLabel ? (
-                <Button
-                  variant="outlined"
-                  color="inherit"
-                  onClick={onSignOut}
-                  sx={{
-                    borderColor: 'rgba(255,255,255,0.5)',
-                    color: '#ffffff',
-                    '&:hover': {
-                      borderColor: '#ffffff',
-                      backgroundColor: 'rgba(255,255,255,0.08)',
+                <Menu
+                  anchorEl={userMenuAnchor}
+                  open={userMenuOpen}
+                  onClose={handleUserMenuClose}
+                  anchorOrigin={{
+                    vertical: 'bottom',
+                    horizontal: 'right',
+                  }}
+                  transformOrigin={{
+                    vertical: 'top',
+                    horizontal: 'right',
+                  }}
+                  PaperProps={{
+                    sx: {
+                      mt: 1,
+                      minWidth: 180,
+                      boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
                     },
                   }}
                 >
-                  Sign out
-                </Button>
-              ) : (
-                <Button
-                  variant="contained"
-                  color="inherit"
-                  onClick={onSignIn}
-                  disabled={authLoading}
-                  sx={{ color: '#A32136' }}
-                >
-                  Sign in
-                </Button>
-              )}
+                  <MenuItem disabled sx={{ opacity: 1 }}>
+                    <Stack>
+                      <Typography variant="body2" fontWeight={600}>
+                        Signed in as
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
+                        {identityLabel}
+                      </Typography>
+                    </Stack>
+                  </MenuItem>
+                  <MenuItem onClick={handleLogout} sx={{ color: '#A32136' }}>
+                    <LogoutIcon sx={{ mr: 1, fontSize: 20 }} />
+                    Sign out
+                  </MenuItem>
+                </Menu>
               </>
+            ) : showAuthControls ? (
+              <Button
+                variant="contained"
+                color="inherit"
+                onClick={onSignIn}
+                disabled={authLoading}
+                sx={{ color: '#A32136' }}
+              >
+                Sign in
+              </Button>
             ) : null}
           </Stack>
         </Box>

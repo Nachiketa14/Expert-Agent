@@ -131,7 +131,12 @@ class EntraTokenValidator:
 
 
 def is_public_api_path(path: str) -> bool:
-    return path in {"/health", "/api/config"} or path.startswith("/webhooks/")
+    return (
+        path in {"/health", "/api/config", "/login"} 
+        or path.startswith("/webhooks/")
+        or path.startswith("/api/cognito/")
+        or path.startswith("/api/session/")
+    )
 
 
 async def authenticate_request(request: Request, runtime: RuntimeSettings, validator: EntraTokenValidator) -> Optional[AuthenticatedIdentity]:
