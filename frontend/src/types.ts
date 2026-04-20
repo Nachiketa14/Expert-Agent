@@ -86,6 +86,12 @@ export type Project = {
   operating_areas: string[]
   affected_personas: string[]
   primary_operating_area: string
+  /** Optional extended fields from API / workspace payloads */
+  introduces_new_persona?: boolean
+  new_persona_name?: string
+  new_persona_details?: string
+  known_risks?: string
+  archived?: boolean
   created_by?: string
   updated_by?: string
   created_at?: string

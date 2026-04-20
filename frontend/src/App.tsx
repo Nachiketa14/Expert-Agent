@@ -159,7 +159,6 @@ function normalizeProject(project: Project): Project {
     confluence_page_url: project.confluence_page_url ?? '',
     cr_id: project.cr_id ?? '',
     target_issue_id: project.target_issue_id ?? '',
-<<<<<<< HEAD
     organizations: normalizeStringList(project.organizations),
     verticals: normalizeStringList(project.verticals),
     operating_areas: normalizeStringList(project.operating_areas),
