@@ -7,6 +7,124 @@ cd "$APP_DIR"
 echo "=== Expert-Agent Deployment ==="
 echo "Working directory: $APP_DIR"
 
+REGION="${AWS_DEFAULT_REGION:-ap-south-1}"
+
+# =============================================================
+# Setup IAM Policies (Bedrock, SSM, ECR, CloudWatch)
+# =============================================================
+setup_iam_policies() {
+  echo "Setting up IAM policies for EC2 instance role..."
+  
+  # Get the instance role name from instance metadata
+  TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600" 2>/dev/null || echo "")
+  if [ -n "$TOKEN" ]; then
+    INSTANCE_PROFILE=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/iam/security-credentials/ 2>/dev/null || echo "")
+  else
+    INSTANCE_PROFILE=$(curl -s http://169.254.169.254/latest/meta-data/iam/security-credentials/ 2>/dev/null || echo "")
+  fi
+  
+  if [ -z "$INSTANCE_PROFILE" ]; then
+    echo "WARNING: Could not detect IAM role. Skipping IAM policy setup."
+    return 0
+  fi
+  
+  ROLE_NAME="$INSTANCE_PROFILE"
+  ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text 2>/dev/null || echo "")
+  
+  if [ -z "$ACCOUNT_ID" ]; then
+    echo "WARNING: Could not get AWS account ID. Skipping IAM policy setup."
+    return 0
+  fi
+  
+  echo "Detected role: $ROLE_NAME, Account: $ACCOUNT_ID"
+  
+  # Add Bedrock permissions
+  echo "  - Adding Bedrock permissions..."
+  aws iam put-role-policy \
+    --role-name "$ROLE_NAME" \
+    --policy-name BedrockInvokeAccess \
+    --policy-document '{
+      "Version": "2012-10-17",
+      "Statement": [{
+        "Effect": "Allow",
+        "Action": [
+          "bedrock:InvokeModel",
+          "bedrock:InvokeModelWithResponseStream"
+        ],
+        "Resource": "*"
+      }]
+    }' 2>/dev/null || echo "    (Bedrock policy may already exist or no permission)"
+  
+  # Add SSM Parameter Store permissions
+  echo "  - Adding SSM Parameter Store permissions..."
+  aws iam put-role-policy \
+    --role-name "$ROLE_NAME" \
+    --policy-name SSMParameterAccess \
+    --policy-document "{
+      \"Version\": \"2012-10-17\",
+      \"Statement\": [{
+        \"Effect\": \"Allow\",
+        \"Action\": [
+          \"ssm:GetParameter\",
+          \"ssm:GetParameters\",
+          \"ssm:GetParametersByPath\"
+        ],
+        \"Resource\": [
+          \"arn:aws:ssm:${REGION}:${ACCOUNT_ID}:parameter/wdts-expert-agent/*\"
+        ]
+      }]
+    }" 2>/dev/null || echo "    (SSM policy may already exist or no permission)"
+  
+  # Add ECR permissions
+  echo "  - Adding ECR permissions..."
+  aws iam put-role-policy \
+    --role-name "$ROLE_NAME" \
+    --policy-name ECRAccess \
+    --policy-document "{
+      \"Version\": \"2012-10-17\",
+      \"Statement\": [
+        {
+          \"Effect\": \"Allow\",
+          \"Action\": \"ecr:GetAuthorizationToken\",
+          \"Resource\": \"*\"
+        },
+        {
+          \"Effect\": \"Allow\",
+          \"Action\": [
+            \"ecr:BatchCheckLayerAvailability\",
+            \"ecr:GetDownloadUrlForLayer\",
+            \"ecr:BatchGetImage\"
+          ],
+          \"Resource\": \"arn:aws:ecr:${REGION}:${ACCOUNT_ID}:repository/expert-agent-app\"
+        }
+      ]
+    }" 2>/dev/null || echo "    (ECR policy may already exist or no permission)"
+  
+  # Add CloudWatch Logs permissions
+  echo "  - Adding CloudWatch Logs permissions..."
+  aws iam put-role-policy \
+    --role-name "$ROLE_NAME" \
+    --policy-name CloudWatchLogsAccess \
+    --policy-document "{
+      \"Version\": \"2012-10-17\",
+      \"Statement\": [{
+        \"Effect\": \"Allow\",
+        \"Action\": [
+          \"logs:CreateLogGroup\",
+          \"logs:CreateLogStream\",
+          \"logs:PutLogEvents\",
+          \"logs:DescribeLogStreams\"
+        ],
+        \"Resource\": \"arn:aws:logs:${REGION}:${ACCOUNT_ID}:log-group:/expert-agent/*\"
+      }]
+    }" 2>/dev/null || echo "    (CloudWatch policy may already exist or no permission)"
+  
+  echo "IAM policy setup complete."
+}
+
+# Run IAM setup (errors are non-fatal)
+setup_iam_policies || echo "WARNING: IAM policy setup had issues. You may need to add policies manually."
+
 # Create .env if it doesn't exist
 if [ ! -f .env ]; then
   echo "Creating .env file..."
@@ -15,7 +133,6 @@ fi
 
 # Fetch Cognito configuration from AWS Parameter Store
 echo "Fetching Cognito configuration from Parameter Store..."
-REGION="${AWS_DEFAULT_REGION:-ap-south-1}"
 SSM_PREFIX="/wdts-expert-agent"
 
 fetch_param() {
