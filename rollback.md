@@ -200,3 +200,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - add chip supplier persona
 - Notes: Added the shared SME persona template for Chip Supplier so product teams can use it from the persona library during project SME setup.
 - Rollback: `git revert HEAD`
+
+## 2026-04-20 11:40
+
+- Title: CPR checkpoint - output audit fallback and SME defaults feedback
+- Notes: Added expandable output descriptions, filled Output audit labels from the signed-in or project actor path instead of showing Unknown for common bootstrap cases, and surfaced a success message when persona defaults are explicitly applied in the SME form.
+- Rollback: `git revert HEAD`

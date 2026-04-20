@@ -1089,7 +1089,7 @@ export default function App() {
     setSmeWhatsappPhone('')
   }
 
-  function applySmePersonaPreset(personaKey: string, force = false) {
+  function applySmePersonaPreset(personaKey: string, force = false, announceSuccess = false) {
     const persona = getSmePersonaTemplate(personaKey)
     if (!persona) return
     const canAutofill =
@@ -1109,6 +1109,12 @@ export default function App() {
     setSmeExpertise(persona.expertise)
     setSmeScope(persona.scope)
     setSmeNotes(persona.notes)
+    if (announceSuccess) {
+      setFlashMessage({
+        severity: 'success',
+        text: `${persona.name} defaults applied to the SME form.`,
+      })
+    }
   }
 
   function handleChangeSmePersonaKey(value: string) {
@@ -2706,7 +2712,7 @@ export default function App() {
                 onReturnToProjectList={handleCloseProject}
                 onChangeSmeName={setSmeName}
                 onChangeSmePersonaKey={handleChangeSmePersonaKey}
-                onApplySmePersonaPreset={() => applySmePersonaPreset(smePersonaKey, true)}
+                onApplySmePersonaPreset={() => applySmePersonaPreset(smePersonaKey, true, true)}
                 onChangeSmePhoneCountry={handleChangeSmePhoneCountry}
                 onChangeSmeWhatsappPhone={handleChangeSmeWhatsappPhone}
                 onChangeSmeTeamsUpn={setSmeTeamsUpn}
