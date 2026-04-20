@@ -205,6 +205,7 @@ export default function App() {
   const [publishingJpd, setPublishingJpd] = useState(false)
   const [lastPublishedJpdUrl, setLastPublishedJpdUrl] = useState('')
   const [serverOpenAiAvailable, setServerOpenAiAvailable] = useState(false)
+  const [serverTeamsAvailable, setServerTeamsAvailable] = useState(false)
   const [appVersion, setAppVersion] = useState('')
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false)
   const [artifactReviewRubric, setArtifactReviewRubric] = useState<RubricPayload | null>(null)
@@ -630,6 +631,7 @@ export default function App() {
         setRoleCount(configData.manifest.roles.length)
         setAppVersion(configData.runtime.app_version || '')
         setServerOpenAiAvailable(Boolean(configData.runtime.server_credentials.openai))
+        setServerTeamsAvailable(Boolean(configData.runtime.server_credentials.teams))
         setArtifactReviewRubric(configData.artifact_review_rubric)
         setAuthEnabled(Boolean(configData.runtime.identity.enabled))
 
@@ -2587,6 +2589,7 @@ export default function App() {
                 validatingJpd={validatingJpd}
                 publishingJpd={publishingJpd}
                 lastPublishedJpdUrl={lastPublishedJpdUrl}
+                serverTeamsAvailable={serverTeamsAvailable}
                 artifactReviewRubric={artifactReviewRubric}
                 artifactReviewFeedback={artifactReviewFeedback}
                 sourceTitle={sourceTitle}

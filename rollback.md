@@ -182,3 +182,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - workspace load guard and review feedback migration
 - Notes: Added schema backfill for legacy artifact review feedback rows and hardened project workspace loading so optional review or session-detail failures do not block the UI from opening.
 - Rollback: `git revert HEAD`
+
+## 2026-04-20 10:45
+
+- Title: CPR checkpoint - Teams session UI guardrails
+- Notes: Wired Teams server capability into the Sessions UI so Teams start actions stay disabled with a clear warning when bot messaging is not configured.
+- Rollback: `git revert HEAD`
