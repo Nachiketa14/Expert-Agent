@@ -188,3 +188,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - Teams session UI guardrails
 - Notes: Wired Teams server capability into the Sessions UI so Teams start actions stay disabled with a clear warning when bot messaging is not configured.
 - Rollback: `git revert HEAD`
+
+## 2026-04-20 10:58
+
+- Title: CPR checkpoint - SME panel layout hardening
+- Notes: Stabilized the SME roster/detail layout so long names, role chips, and contact values wrap cleanly without overlapping the action toolbar or detail panel.
+- Rollback: `git revert HEAD`
