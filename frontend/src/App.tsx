@@ -124,6 +124,29 @@ function normalizeEmail(value: string) {
   return value.trim().toLowerCase()
 }
 
+function normalizeStringList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+  }
+  if (typeof value === 'string') {
+    const normalized = value.trim()
+    if (!normalized) return []
+    try {
+      const parsed = JSON.parse(normalized)
+      if (Array.isArray(parsed)) {
+        return parsed.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+      }
+    } catch {
+      return normalized.split(',').map((item) => item.trim()).filter(Boolean)
+    }
+  }
+  return []
+}
+
+function isEntraSignInRequiredError(error: unknown): error is Error {
+  return error instanceof Error && error.message.includes('Sign in with Microsoft Entra ID')
+}
+
 function normalizeProject(project: Project): Project {
   return {
     ...project,
@@ -131,15 +154,19 @@ function normalizeProject(project: Project): Project {
     novel_features: project.novel_features ?? '',
     potential_later_phase_features: project.potential_later_phase_features ?? '',
     creator: project.creator ?? '',
-    collaborators: project.collaborators ?? [],
+    collaborators: normalizeStringList(project.collaborators),
     plan_id: project.plan_id ?? project.target_issue_id ?? project.cr_id ?? '',
     confluence_page_url: project.confluence_page_url ?? '',
     cr_id: project.cr_id ?? '',
     target_issue_id: project.target_issue_id ?? '',
-    organizations: project.organizations ?? [],
-    verticals: project.verticals ?? [],
-    operating_areas: project.operating_areas ?? [],
-    affected_personas: project.affected_personas ?? [],
+<<<<<<< HEAD
+    organizations: normalizeStringList(project.organizations),
+    verticals: normalizeStringList(project.verticals),
+    operating_areas: normalizeStringList(project.operating_areas),
+    affected_personas: normalizeStringList(project.affected_personas),
+    introduces_new_persona: Boolean(project.introduces_new_persona),
+    new_persona_name: project.new_persona_name ?? '',
+    new_persona_details: project.new_persona_details ?? '',
     primary_operating_area: project.primary_operating_area ?? '',
   }
 }
@@ -416,6 +443,29 @@ export default function App() {
     )
   }, [twilioSid, twilioToken])
 
+  const resetForSignInRequired = useCallback((message = 'Use Sign in in the header to continue with Microsoft Entra ID.') => {
+    setProjects([])
+    setShowProjectDirectory(false)
+    setWorkspace(null)
+    setSelectedProjectId(null)
+    setSelectedSmeId(null)
+    setSelectedSessionId(null)
+    setSelectedSessionDetail(null)
+    setSelectedSourceId(null)
+    setIsCreatingProject(false)
+    setProjectEditMode(false)
+    setShowSmeForm(false)
+    setShowSessionForm(false)
+    setShowSourceForm(false)
+    setEditingSmeId(null)
+    setEditingSessionId(null)
+    setEditingSourceId(null)
+    setFlashMessage({
+      severity: 'info',
+      text: message,
+    })
+  }, [])
+
   const loadWorkspace = useCallback(async (projectId: number) => {
     const requestId = workspaceLoadRequestRef.current + 1
     workspaceLoadRequestRef.current = requestId
@@ -432,8 +482,12 @@ export default function App() {
       const normalizedProject = normalizeProject(payload.project)
       const feedbackEntries = await Promise.all(
         payload.artifacts.map(async (artifact) => {
-          const review = await fetchArtifactReviewFeedback(artifact.id)
-          return [artifact.id, review.feedback] as const
+          try {
+            const review = await fetchArtifactReviewFeedback(artifact.id)
+            return [artifact.id, review.feedback] as const
+          } catch {
+            return [artifact.id, null] as const
+          }
         }),
       )
       if (workspaceLoadRequestRef.current !== requestId) return
@@ -484,6 +538,13 @@ export default function App() {
           const firstSessionDetail = await fetchSessionDetail(firstSession.id)
           if (workspaceLoadRequestRef.current !== requestId) return
           setSelectedSessionDetail(firstSessionDetail)
+        } catch {
+          if (workspaceLoadRequestRef.current !== requestId) return
+          setSelectedSessionDetail(null)
+          setFlashMessage({
+            severity: 'warning',
+            text: 'The project opened, but the first session detail could not be loaded automatically.',
+          })
         } finally {
           if (workspaceLoadRequestRef.current === requestId) {
             setLoadingSessionDetail(false)
@@ -493,52 +554,74 @@ export default function App() {
         setSelectedSessionId(null)
         setSelectedSessionDetail(null)
       }
+    } catch (error) {
+      if (isEntraSignInRequiredError(error)) {
+        resetForSignInRequired(error.message)
+        return
+      }
+      throw error
     } finally {
       if (workspaceLoadRequestRef.current === requestId) {
         setLoadingWorkspace(false)
       }
     }
-  }, [])
+  }, [resetForSignInRequired])
 
   const rehydrateFromBackend = useCallback(async () => {
-    const workspaceData = await fetchProjectDirectory()
-    setProjects(workspaceData.projects.map(normalizeProject))
-    setShowProjectDirectory(true)
-    setWorkspace(null)
-    setSelectedProjectId(null)
-    setSelectedSmeId(null)
-    setSelectedSessionId(null)
-    setSelectedSessionDetail(null)
-    setSelectedSourceId(null)
-    setIsCreatingProject(false)
-    setProjectEditMode(false)
-    setShowSmeForm(false)
-    setShowSessionForm(false)
-    setShowSourceForm(false)
-    setEditingSmeId(null)
-    setEditingSessionId(null)
-    setEditingSourceId(null)
-  }, [])
+    try {
+      const workspaceData = await fetchProjectDirectory()
+      setProjects(workspaceData.projects.map(normalizeProject))
+      setShowProjectDirectory(true)
+      setWorkspace(null)
+      setSelectedProjectId(null)
+      setSelectedSmeId(null)
+      setSelectedSessionId(null)
+      setSelectedSessionDetail(null)
+      setSelectedSourceId(null)
+      setIsCreatingProject(false)
+      setProjectEditMode(false)
+      setShowSmeForm(false)
+      setShowSessionForm(false)
+      setShowSourceForm(false)
+      setEditingSmeId(null)
+      setEditingSessionId(null)
+      setEditingSourceId(null)
+    } catch (error) {
+      if (isEntraSignInRequiredError(error)) {
+        resetForSignInRequired(error.message)
+        return
+      }
+      throw error
+    }
+  }, [resetForSignInRequired])
 
   const populateWorkspaceDirectory = useCallback(async () => {
-    const workspaceData = await fetchProjectDirectory()
-    setProjects(workspaceData.projects.map(normalizeProject))
-    setShowProjectDirectory(true)
-    setWorkspace(null)
-    setSelectedProjectId(null)
-    setSelectedSmeId(null)
-    setSelectedSessionId(null)
-    setSelectedSessionDetail(null)
-    setSelectedSourceId(null)
-    setIsCreatingProject(false)
-    setProjectEditMode(false)
-    setShowSmeForm(false)
-    setShowSessionForm(false)
-    setShowSourceForm(false)
-    setEditingSmeId(null)
-    setEditingSessionId(null)
-    setEditingSourceId(null)
-  }, [])
+    try {
+      const workspaceData = await fetchProjectDirectory()
+      setProjects(workspaceData.projects.map(normalizeProject))
+      setShowProjectDirectory(true)
+      setWorkspace(null)
+      setSelectedProjectId(null)
+      setSelectedSmeId(null)
+      setSelectedSessionId(null)
+      setSelectedSessionDetail(null)
+      setSelectedSourceId(null)
+      setIsCreatingProject(false)
+      setProjectEditMode(false)
+      setShowSmeForm(false)
+      setShowSessionForm(false)
+      setShowSourceForm(false)
+      setEditingSmeId(null)
+      setEditingSessionId(null)
+      setEditingSourceId(null)
+    } catch (error) {
+      if (isEntraSignInRequiredError(error)) {
+        resetForSignInRequired(error.message)
+        return
+      }
+      throw error
+    }
+  }, [resetForSignInRequired])
 
   useEffect(() => {
     async function initialize() {
@@ -561,10 +644,8 @@ export default function App() {
           if (!token) {
             setIdentitySession(null)
             setIdentityAudit([])
-            setFlashMessage({
-              severity: 'info',
-              text: 'Use Sign in in the header to continue with Microsoft Entra ID.',
-            })
+            setIdentityProvider(null)
+            resetForSignInRequired()
             return
           }
           const session = client.mergeIdentity(await fetchIdentitySession())
@@ -636,6 +717,7 @@ export default function App() {
           text: error instanceof Error ? error.message : 'Initialization failed.',
         })
       } finally {
+        setIsCheckingAuth(false)
         setAuthLoading(false)
         setLoadingWorkspace(false)
       }
@@ -646,7 +728,7 @@ export default function App() {
     setTwilioToken(localStorage.getItem(TWILIO_TOKEN_STORAGE_KEY) ?? '')
     setOperatorName(localStorage.getItem(OPERATOR_STORAGE_KEY) ?? '')
     void initialize()
-  }, [loadWorkspace, populateWorkspaceDirectory, resetToEmptyProjectState])
+  }, [loadWorkspace, populateWorkspaceDirectory, resetForSignInRequired, resetToEmptyProjectState])
 
   async function handleSelectSession(sessionId: number) {
     setSelectedSessionId(sessionId)

@@ -313,6 +313,25 @@ class SessionStore:
                 )
                 """
             )
+            artifact_review_feedback_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(artifact_review_feedback)").fetchall()
+            }
+            for column_name, sql in {
+                "reviewer_name": "ALTER TABLE artifact_review_feedback ADD COLUMN reviewer_name TEXT NOT NULL DEFAULT ''",
+                "business_clarity": "ALTER TABLE artifact_review_feedback ADD COLUMN business_clarity INTEGER NOT NULL DEFAULT 0",
+                "completeness": "ALTER TABLE artifact_review_feedback ADD COLUMN completeness INTEGER NOT NULL DEFAULT 0",
+                "granularity": "ALTER TABLE artifact_review_feedback ADD COLUMN granularity INTEGER NOT NULL DEFAULT 0",
+                "ambiguity": "ALTER TABLE artifact_review_feedback ADD COLUMN ambiguity INTEGER NOT NULL DEFAULT 0",
+                "traceability": "ALTER TABLE artifact_review_feedback ADD COLUMN traceability INTEGER NOT NULL DEFAULT 0",
+                "delivery_usefulness": "ALTER TABLE artifact_review_feedback ADD COLUMN delivery_usefulness INTEGER NOT NULL DEFAULT 0",
+                "qe_automation_readiness": "ALTER TABLE artifact_review_feedback ADD COLUMN qe_automation_readiness INTEGER NOT NULL DEFAULT 0",
+                "notes": "ALTER TABLE artifact_review_feedback ADD COLUMN notes TEXT NOT NULL DEFAULT ''",
+                "created_at": "ALTER TABLE artifact_review_feedback ADD COLUMN created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
+                "updated_at": "ALTER TABLE artifact_review_feedback ADD COLUMN updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
+            }.items():
+                if column_name not in artifact_review_feedback_columns:
+                    conn.execute(sql)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS sme_profiles (

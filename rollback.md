@@ -165,3 +165,20 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - project overview affected personas
 - Notes: Added affected user persona selection to Project Overview and persisted persona impact on the project model across backend and frontend flows.
 - Rollback: `git revert HEAD`
+## 2026-04-20 07:10
+
+- Title: CPR checkpoint - Docker orchestration skill copy fix
+- Notes: Updated the Docker image build to copy `orchestration-skill` into `/app` so deployments can load `/app/orchestration-skill/SKILL.md`.
+- Rollback: `git revert HEAD`
+
+## 2026-04-20 08:00
+
+- Title: CPR checkpoint - Entra auth bootstrap timeout guard
+- Notes: Added a timeout around Microsoft Entra initialization and redirect handling so broken auth configuration fails with a visible error instead of leaving the UI stuck on authentication verification.
+- Rollback: `git revert HEAD`
+
+## 2026-04-20 09:35
+
+- Title: CPR checkpoint - workspace load guard and review feedback migration
+- Notes: Added schema backfill for legacy artifact review feedback rows and hardened project workspace loading so optional review or session-detail failures do not block the UI from opening.
+- Rollback: `git revert HEAD`
