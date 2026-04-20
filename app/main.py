@@ -34,7 +34,7 @@ from app.whatsapp import handle_whatsapp_webhook, send_whatsapp_message
 
 
 app = FastAPI(title="Expert Agent", version="0.1.0")
-agent = ExpertAgent(model="gpt-4.1")
+agent = ExpertAgent(model="apac.anthropic.claude-3-5-sonnet-20241022-v2:0")
 session_store = SessionStore()
 WHATSAPP_OPENAI_API_KEY = settings.openai_api_key
 TWILIO_AUTH_TOKEN = settings.twilio_auth_token
@@ -1067,16 +1067,26 @@ def cpr(request: CPRRequest) -> dict[str, str]:
 
 @app.post("/api/test-key")
 def test_key(request: KeyTestRequest) -> dict[str, str]:
-    if not request.api_key.strip():
-        raise HTTPException(status_code=400, detail="API key is required.")
+    import boto3
+    import os
 
     try:
-        client = OpenAI(api_key=request.api_key.strip())
-        client.models.list()
+        client = boto3.client(
+            "bedrock-runtime",
+            region_name=os.environ.get("AWS_REGION", "ap-south-1"),
+            aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID"),
+            aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY"),
+        )
+        client.invoke_model(
+            modelId="apac.anthropic.claude-3-5-sonnet-20241022-v2:0",
+            contentType="application/json",
+            accept="application/json",
+            body='{"anthropic_version":"bedrock-2023-05-31","max_tokens":10,"messages":[{"role":"user","content":[{"type":"text","text":"Hi"}]}]}',
+        )
     except Exception as exc:  # pragma: no cover - network/API failures
-        raise HTTPException(status_code=400, detail=f"Connection failed: {exc}") from exc
+        raise HTTPException(status_code=400, detail=f"AWS Bedrock connection failed: {exc}") from exc
 
-    return {"status": "ok", "message": "OpenAI API key is valid."}
+    return {"status": "ok", "message": "AWS Bedrock connection is valid."}
 
 
 @app.post("/api/test-twilio")
@@ -1512,7 +1522,7 @@ async def continue_session_interview(session_id: int, request: Request, payload:
     actor_name = _actor_name(request, payload.actor_name)
     api_key = payload.api_key.strip() or settings.openai_api_key
     if not api_key:
-        raise HTTPException(status_code=400, detail="OpenAI API key is not configured.")
+        pass  # AWS Bedrock uses environment credentials, no API key needed
 
     workspace = session_store.project_workspace(int(session["project_id"]))
     if not workspace:
