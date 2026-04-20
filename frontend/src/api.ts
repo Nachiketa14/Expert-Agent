@@ -231,7 +231,7 @@ export async function updateSessionMessage(messageId: number, content: string): 
 async function seedDefaultWorkspace(projectId: number) {
   await Promise.all(
     defaultSessionSeed.map(async (session) =>
-      fetch('/api/sessions', {
+      authorizedFetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(withActor({ project_id: projectId, ...session })),
@@ -240,16 +240,16 @@ async function seedDefaultWorkspace(projectId: number) {
   )
   await Promise.all(
     defaultKnowledgeSeed.map(async (entry) =>
-      fetch('/api/knowledge', {
+      authorizedFetch('/api/knowledge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project_id: projectId, ...entry }),
+        body: JSON.stringify(withActor({ project_id: projectId, ...entry })),
       }),
     ),
   )
   await Promise.all(
     standardArtifactSeed(defaultProjectSeed.project_type).map(async (artifact) =>
-      fetch('/api/artifacts', {
+      authorizedFetch('/api/artifacts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(withActor({ project_id: projectId, ...artifact })),
@@ -258,7 +258,7 @@ async function seedDefaultWorkspace(projectId: number) {
   )
   await Promise.all(
     defaultDocumentSeed.map(async (document) =>
-      fetch(`/api/projects/${projectId}/documents`, {
+      authorizedFetch(`/api/projects/${projectId}/documents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(withActor(document)),

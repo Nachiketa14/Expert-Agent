@@ -6,6 +6,7 @@ import {
   Card,
   CardContent,
   Chip,
+  Collapse,
   Dialog,
   DialogContent,
   DialogTitle,
@@ -32,9 +33,12 @@ type OutputsTabProps = WorkspacePanelProps & {
 
 export default function OutputsTab(props: OutputsTabProps) {
   const [artifactTargetUrls, setArtifactTargetUrls] = useState<Record<number, string>>({})
+  const [expandedDescriptions, setExpandedDescriptions] = useState<Record<number, boolean>>({})
   const [planDraft, setPlanDraft] = useState<{ projectId: number; value: string } | null>(null)
   const workspace = props.workspace
-  const visibleArtifactTypes = new Set(standardArtifactSeed(workspace.project.project_type).map((artifact) => artifact.artifact_type))
+  const artifactDefinitions = standardArtifactSeed(workspace.project.project_type)
+  const visibleArtifactTypes = new Set(artifactDefinitions.map((artifact) => artifact.artifact_type))
+  const artifactDescriptions = new Map(artifactDefinitions.map((artifact) => [artifact.artifact_type, artifact.content]))
   const visibleArtifacts = workspace.artifacts.filter((artifact) => visibleArtifactTypes.has(artifact.artifact_type))
   const planValue = planDraft?.projectId === workspace.project.id ? planDraft.value : workspace.project.plan_id ?? ''
   const effectivePlanUrl = planTargetUrl(workspace.project.plan_id ?? '', props.lastPublishedJpdUrl)
@@ -93,6 +97,10 @@ export default function OutputsTab(props: OutputsTabProps) {
             {visibleArtifacts.map((artifact) => {
               const supportsConfluencePublish = artifact.artifact_type === 'prd'
               const supportsJiraDirectCreate = artifact.artifact_type === 'jira_hierarchy_csv'
+              const artifactDescription = artifactDescriptions.get(artifact.artifact_type)?.trim() ?? ''
+              const isDescriptionExpanded = Boolean(expandedDescriptions[artifact.id])
+              const createdBy = artifact.created_by?.trim() || workspace.project.created_by?.trim() || workspace.project.updated_by?.trim() || ''
+              const updatedBy = artifact.updated_by?.trim() || workspace.project.updated_by?.trim() || workspace.project.created_by?.trim() || ''
               const fieldValue = effectiveConfluenceFieldValue(
                 workspace.project.project_type,
                 artifact.artifact_type,
@@ -121,16 +129,38 @@ export default function OutputsTab(props: OutputsTabProps) {
                       <Chip label={sentenceCase(artifact.generation_status ?? 'stale')} size="small" color={generationChipColor(artifact.generation_status)} variant="outlined" />
                       {props.refreshingArtifactId === artifact.id ? <Chip label="Refresh in progress" size="small" color="warning" variant="outlined" /> : null}
                     </Stack>
+                    {artifactDescription ? (
+                      <Box sx={{ mb: 1.5 }}>
+                        <Button
+                          variant="text"
+                          size="small"
+                          sx={{ px: 0, minWidth: 0 }}
+                          onClick={() =>
+                            setExpandedDescriptions((current) => ({
+                              ...current,
+                              [artifact.id]: !current[artifact.id],
+                            }))
+                          }
+                        >
+                          {isDescriptionExpanded ? 'Hide description' : 'Show description'}
+                        </Button>
+                        <Collapse in={isDescriptionExpanded}>
+                          <Typography className="panel-note" sx={{ mt: 0.5 }}>
+                            {artifactDescription}
+                          </Typography>
+                        </Collapse>
+                      </Box>
+                    ) : null}
                     <Typography className="panel-note">
                       {artifact.last_generated_at
                         ? `Last generated ${artifact.last_generated_at.replace('T', ' ').slice(0, 16)}`
                         : 'This artifact is ready to be refreshed from the latest knowledge model.'}
                     </Typography>
                     <Typography className="panel-note" sx={{ mt: 0.5 }}>
-                      {auditLine('Created', artifact.created_by, artifact.created_at)}
+                      {auditLine('Created', createdBy, artifact.created_at)}
                     </Typography>
                     <Typography className="panel-note">
-                      {auditLine('Updated', artifact.updated_by, artifact.updated_at)}
+                      {auditLine('Updated', updatedBy, artifact.updated_at)}
                     </Typography>
                     {supportsJiraDirectCreate ? (
                       <Typography className="panel-note" sx={{ mt: 1 }}>

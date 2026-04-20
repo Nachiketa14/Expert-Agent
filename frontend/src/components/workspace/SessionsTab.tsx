@@ -226,10 +226,24 @@ export default function SessionsTab(props: SessionsTabProps) {
                 {(() => {
                   const selectedProfile = workspace.smes.find((profile) => profile.id === props.selectedSessionDetail?.sme_profile_id)
                   const hasWhatsAppPhone = Boolean(selectedProfile?.whatsapp_phone && !selectedProfile.whatsapp_phone.startsWith('contact:'))
-                  const hasTeamsIdentity = Boolean(selectedProfile?.teams_upn)
+                  const hasTeamsIdentity = Boolean(selectedProfile?.teams_chat_id || selectedProfile?.teams_user_id || selectedProfile?.teams_upn)
+                  const hasTeamsProactiveIdentity = Boolean(selectedProfile?.teams_chat_id || selectedProfile?.teams_user_id)
+                  const hasTeamsUpnOnly = Boolean(selectedProfile?.teams_upn) && !hasTeamsProactiveIdentity
                   const isAsync = props.selectedSessionDetail.interaction_mode === 'async'
+                  const selectedChannel = props.selectedSessionDetail.channel_type ?? 'web'
                   const isWhatsAppBound = props.selectedSessionDetail.channel_type === 'whatsapp' && Boolean(props.selectedSessionDetail.channel_key)
                   const isTeamsBound = props.selectedSessionDetail.channel_type === 'teams' && Boolean(props.selectedSessionDetail.channel_key)
+                  const teamsConfigured = props.serverTeamsAvailable
+                  const canStartTeamsSession = teamsConfigured && hasTeamsProactiveIdentity
+                  const hasAsyncConversationStarted = Boolean(props.selectedSessionDetail.async_started_at || props.selectedSessionDetail.messages.length > 0)
+                  const showWhatsAppSetupWarning = isAsync && selectedChannel === 'whatsapp' && !isWhatsAppBound && !hasWhatsAppPhone
+                  const showTeamsServerWarning = isAsync && selectedChannel === 'teams' && !isTeamsBound && !teamsConfigured
+                  const showTeamsIdentityWarning = isAsync && selectedChannel === 'teams' && !isTeamsBound && !hasTeamsIdentity
+                  const showTeamsLookupWarning = isAsync && selectedChannel === 'teams' && !isTeamsBound && hasTeamsUpnOnly
+                  const showWebInterviewStart = !isAsync || selectedChannel === 'web'
+                  const showWhatsAppInviteAction = isAsync && selectedChannel === 'whatsapp' && props.selectedSessionDetail.status !== 'completed'
+                  const showTeamsInviteAction = isAsync && selectedChannel === 'teams' && props.selectedSessionDetail.status !== 'completed'
+                  const showInAppResponseComposer = props.selectedSessionDetail.messages.length > 0 || showWebInterviewStart
                   return (
                     <>
                       <Typography variant="h4">{props.selectedSessionDetail.title}</Typography>
@@ -257,12 +271,11 @@ export default function SessionsTab(props: SessionsTabProps) {
                                 : 'Web session'
                           }
                         />
-                        <Chip
-                          size="small"
-                          variant={isTeamsBound ? 'filled' : 'outlined'}
-                          color={isTeamsBound ? 'success' : 'default'}
-                          label={isTeamsBound ? `Teams linked · ${selectedProfile?.teams_upn ?? props.selectedSessionDetail.channel_key}` : 'Teams available'}
-                        />
+                        {isTeamsBound ? <Chip size="small" variant="filled" color="success" label="Teams chat connected" /> : null}
+                        {isWhatsAppBound ? <Chip size="small" variant="filled" color="success" label="WhatsApp connected" /> : null}
+                        {!isTeamsBound && isAsync && teamsConfigured && hasTeamsProactiveIdentity ? <Chip size="small" variant="outlined" label="Teams available" /> : null}
+                        {!isTeamsBound && isAsync && !teamsConfigured ? <Chip size="small" variant="outlined" color="warning" label="Teams unavailable" /> : null}
+                        {!isTeamsBound && isAsync && hasTeamsUpnOnly ? <Chip size="small" variant="outlined" color="warning" label="Teams needs ID" /> : null}
                         {selectedProfile?.name ? <Chip size="small" variant="outlined" label={`SME · ${selectedProfile.name}`} /> : null}
                         {props.selectedSessionDetail.session_type === 'architect_input' ? <Chip size="small" variant="outlined" color="info" label="Structured architect input" /> : null}
                         {props.selectedSessionDetail.pre_read_artifact_title ? <Chip size="small" variant="outlined" label={`PRD pre-read · ${props.selectedSessionDetail.pre_read_artifact_title}`} /> : null}
@@ -280,45 +293,90 @@ export default function SessionsTab(props: SessionsTabProps) {
                             {props.updatingSessionStatus ? 'Pausing…' : 'Pause'}
                           </Button>
                         )}
-                        {isAsync ? (
-                          <>
-                            <Button
-                              variant="outlined"
-                              disabled={props.sendingWhatsAppInvite || !hasWhatsAppPhone}
-                              onClick={props.onSendWhatsAppInvite}
-                            >
-                              {props.sendingWhatsAppInvite ? 'Sending invite…' : isWhatsAppBound ? 'Resend WhatsApp invite' : 'Send WhatsApp invite'}
-                            </Button>
-                            <Button
-                              variant="outlined"
-                              disabled={props.sendingTeamsInvite || !hasTeamsIdentity}
-                              onClick={props.onSendTeamsInvite}
-                            >
-                              {props.sendingTeamsInvite ? 'Sending invite…' : isTeamsBound ? 'Resend Teams invite' : 'Send Teams invite'}
-                            </Button>
-                          </>
+                        {showWhatsAppInviteAction ? (
+                          <Button
+                            variant="outlined"
+                            disabled={props.sendingWhatsAppInvite || !hasWhatsAppPhone}
+                            onClick={props.onSendWhatsAppInvite}
+                          >
+                            {props.sendingWhatsAppInvite ? 'Sending invite…' : hasAsyncConversationStarted ? 'Resend WhatsApp invite' : 'Send WhatsApp invite'}
+                          </Button>
                         ) : null}
+                        {showTeamsInviteAction ? (
+                          <Button
+                            variant="outlined"
+                            disabled={props.sendingTeamsInvite || !canStartTeamsSession}
+                            onClick={props.onSendTeamsInvite}
+                          >
+                            {props.sendingTeamsInvite ? 'Starting Teams session…' : hasAsyncConversationStarted ? 'Restart Teams session' : 'Start Teams session'}
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant="outlined"
+                          disabled={props.selectedSessionDetail.messages.length === 0}
+                          onClick={props.onExportSessionTranscript}
+                        >
+                          Export transcript
+                        </Button>
                         <Button variant="text" onClick={props.onReturnToProjectList}>
                           Back to project list
                         </Button>
                       </Stack>
-                      {isAsync && !hasWhatsAppPhone ? (
+                      {showWhatsAppSetupWarning ? (
                         <Alert severity="info" sx={{ mb: 2 }}>
                           Add a WhatsApp phone number to the selected SME before sending an async WhatsApp invite.
                         </Alert>
                       ) : null}
-                      {isAsync && !hasTeamsIdentity ? (
+                      {showTeamsServerWarning ? (
+                        <Alert severity="warning" sx={{ mb: 2 }}>
+                          Teams bot messaging is not configured on this server yet, so the interview agent cannot start a Teams session from the UI.
+                        </Alert>
+                      ) : null}
+                      {showTeamsIdentityWarning ? (
                         <Alert severity="info" sx={{ mb: 2 }}>
-                          Add the SME's Teams sign-in name before sending an async Teams invite.
+                          Add the SME's Teams chat ID, Teams user ID, or Teams sign-in name before the interview agent can start a Teams session.
+                        </Alert>
+                      ) : null}
+                      {showTeamsLookupWarning ? (
+                        <Alert severity="warning" sx={{ mb: 2 }}>
+                          This environment cannot proactively start a Teams session from sign-in name alone. Add the SME's Teams chat ID or Teams user ID, or configure Microsoft Graph lookup in the relay.
                         </Alert>
                       ) : null}
                       <Box className="session-messages">
                         {props.selectedSessionDetail.messages.length === 0 ? (
                           <Stack spacing={1.5}>
                             <Typography className="panel-note">No session messages captured yet.</Typography>
-                            <Button variant="contained" onClick={props.onStartInterview} disabled={props.interviewingSession}>
-                              {props.interviewingSession ? 'Starting…' : props.selectedSessionDetail.session_type === 'architect_input' ? 'Start architect input session' : 'Start Interview'}
-                            </Button>
+                            {showWebInterviewStart ? (
+                              <Button variant="contained" onClick={props.onStartInterview} disabled={props.interviewingSession}>
+                                {props.interviewingSession ? 'Starting…' : props.selectedSessionDetail.session_type === 'architect_input' ? 'Start architect input session' : 'Start Interview'}
+                              </Button>
+                            ) : selectedChannel === 'teams' ? (
+                              <>
+                                <Alert severity="info">
+                                  Start this async session from Microsoft Teams so the opening message and first question land in the SME chat instead of the in-app web flow.
+                                </Alert>
+                                <Button
+                                  variant="contained"
+                                  disabled={props.sendingTeamsInvite || !canStartTeamsSession}
+                                  onClick={props.onSendTeamsInvite}
+                                >
+                                  {props.sendingTeamsInvite ? 'Starting Teams session…' : hasAsyncConversationStarted ? 'Restart Teams session' : 'Start Teams session'}
+                                </Button>
+                              </>
+                            ) : selectedChannel === 'whatsapp' ? (
+                              <>
+                                <Alert severity="info">
+                                  Start this async session from WhatsApp so the opening message and first question go to the SME chat instead of the in-app web flow.
+                                </Alert>
+                                <Button
+                                  variant="contained"
+                                  disabled={props.sendingWhatsAppInvite || !hasWhatsAppPhone}
+                                  onClick={props.onSendWhatsAppInvite}
+                                >
+                                  {props.sendingWhatsAppInvite ? 'Sending invite…' : hasAsyncConversationStarted ? 'Resend WhatsApp invite' : 'Send WhatsApp invite'}
+                                </Button>
+                              </>
+                            ) : null}
                           </Stack>
                         ) : (
                           props.selectedSessionDetail.messages.map((message) => (

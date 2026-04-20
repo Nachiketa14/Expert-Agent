@@ -32,6 +32,7 @@ export type WorkspacePanelProps = {
   validatingJpd: boolean
   publishingJpd: boolean
   lastPublishedJpdUrl: string
+  serverTeamsAvailable: boolean
   artifactReviewRubric: RubricPayload | null
   artifactReviewFeedback: Record<number, ArtifactReviewFeedback | null>
   sourceTitle: string

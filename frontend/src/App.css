@@ -176,7 +176,7 @@
 
 .list-detail-layout {
   display: grid;
-  grid-template-columns: minmax(18rem, 23rem) 1fr;
+  grid-template-columns: minmax(19rem, 23rem) minmax(0, 1fr);
   gap: 1.25rem;
 }
 
@@ -184,8 +184,24 @@
   display: grid;
   gap: 1rem;
   align-content: start;
+  min-width: 0;
 }
 
+.sme-roster-toolbar {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.sme-roster-toolbar__copy {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.sme-roster-toolbar__actions {
+  justify-content: flex-start;
+}
 .session-card {
   display: grid;
   gap: 0.5rem;
@@ -261,8 +277,109 @@
   min-height: 20rem;
   border: 1px solid var(--gray-mid);
   overflow: hidden;
+  min-width: 0;
 }
 
+.sme-roster-grid {
+  gap: 0.85rem;
+}
+
+.sme-roster-card {
+  padding: 0.9rem 1rem;
+  border-color: #ead6d9;
+  transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+  align-items: start;
+}
+
+.sme-roster-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 10px 24px rgba(22, 22, 22, 0.08);
+  transform: translateY(-1px);
+}
+
+.sme-roster-card__name {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.sme-roster-card__meta {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.sme-profile {
+  gap: 1.25rem;
+}
+
+.sme-profile-hero {
+  padding: 1.25rem;
+  border: 1px solid #ead6d9;
+  border-radius: 0.9rem;
+  background: linear-gradient(135deg, rgba(163, 33, 54, 0.06), rgba(255, 255, 255, 0.96));
+}
+
+.sme-profile-hero__meta {
+  color: #525252;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.sme-contact-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.sme-contact-card,
+.sme-section-card {
+  margin-bottom: 0;
+  padding: 1rem;
+  background: #ffffff;
+  border: 1px solid var(--gray-mid);
+  border-radius: 0.85rem;
+}
+
+.sme-section-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.sme-persona-card {
+  border-color: #f1c21b;
+  background: #fffaf1;
+}
+
+.sme-contact-card__value {
+  overflow-wrap: anywhere;
+}
+
+.sme-profile .MuiChip-root {
+  max-width: 100%;
+}
+
+.sme-profile .MuiChip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-status-chips {
+  row-gap: 0.6rem;
+}
+
+.detail-actions {
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 0.85rem;
+  row-gap: 0.85rem;
+}
+
+.detail-actions .MuiButton-root {
+  min-height: 2.75rem;
+  padding: 0.7rem 1.1rem;
+}
 .session-messages {
   display: grid;
   gap: 0.85rem;
@@ -445,6 +562,18 @@
     grid-template-columns: 1fr;
   }
 
+  .sme-contact-grid,
+  .sme-section-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sme-roster-toolbar {
+    align-items: stretch;
+  }
+
+  .sme-roster-toolbar__actions {
+    width: 100%;
+  }
   .workspace-nav {
     position: static;
     height: auto;

@@ -310,6 +310,12 @@ def _actor_name(request: Request, provided_name: str = "") -> str:
     return actor_name_from_request(request, provided_name)
 
 
+def _project_audit_actor(project: dict[str, Any] | None) -> str:
+    if not project:
+        return ""
+    return str(project.get("updated_by") or project.get("created_by") or "").strip()
+
+
 def _build_async_session_context(session: dict[str, Any], workspace: dict[str, Any]) -> str:
     documents = workspace.get("documents", [])[:6]
     doc_context = "\n".join(
@@ -1792,12 +1798,13 @@ def add_knowledge_entry(request: KnowledgeEntryRequest) -> dict[str, object]:
 
 @app.post("/api/artifacts")
 def add_artifact(request: Request, payload: ArtifactRequest) -> dict[str, object]:
-    if not session_store.get_project(payload.project_id):
+    project = session_store.get_project(payload.project_id)
+    if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
     if not payload.title.strip():
         raise HTTPException(status_code=400, detail="Artifact title is required.")
     data = payload.model_dump()
-    data["actor_name"] = _actor_name(request, payload.actor_name)
+    data["actor_name"] = _actor_name(request, payload.actor_name) or str(project.get("updated_by") or project.get("created_by") or "").strip()
     artifact = session_store.add_project_artifact(**data)
     return {"artifact": artifact}
 
@@ -1818,6 +1825,7 @@ def refresh_artifact(artifact_id: int, request: Request, payload: ArtifactRefres
     workspace = session_store.project_workspace(artifact["project_id"])
     if not workspace:
         raise HTTPException(status_code=404, detail="Project not found.")
+    actor_name = _actor_name(request, payload.actor_name) or _project_audit_actor(workspace.get("project"))
     if artifact["artifact_type"] == "jira_hierarchy_csv" and not str(workspace["project"].get("jira_project_key", "")).strip():
         raise HTTPException(status_code=400, detail="A Jira Project Key is required before generating Jira hierarchy CSV output.")
 
@@ -1830,7 +1838,7 @@ def refresh_artifact(artifact_id: int, request: Request, payload: ArtifactRefres
         refresh_note=payload.refresh_note,
         target_url=payload.target_url,
         mark_generated=True,
-        actor_name=_actor_name(request, payload.actor_name),
+        actor_name=actor_name,
     )
     return {"artifact": updated}
 
@@ -1847,6 +1855,7 @@ async def publish_artifact_confluence(artifact_id: int, request: ConfluencePubli
     workspace = session_store.project_workspace(artifact["project_id"])
     if not workspace:
         raise HTTPException(status_code=404, detail="Project not found.")
+    actor_name = request.actor_name.strip() or _project_audit_actor(workspace.get("project"))
 
     content = _build_artifact_content(artifact["artifact_type"], workspace, request.api_key)
     artifact = session_store.update_project_artifact(
@@ -1856,7 +1865,7 @@ async def publish_artifact_confluence(artifact_id: int, request: ConfluencePubli
         generation_status="current",
         refresh_note="Published to Confluence from the current project knowledge model.",
         mark_generated=True,
-        actor_name=request.actor_name,
+        actor_name=actor_name,
     )
 
     destination_url = request.page_url.strip()
@@ -1921,7 +1930,7 @@ async def publish_artifact_confluence(artifact_id: int, request: ConfluencePubli
         artifact_id,
         target_url=result.get("page_url", destination_url),
         mark_generated=True,
-        actor_name=request.actor_name,
+        actor_name=actor_name,
     )
     return {"artifact": updated, "publish_result": result}
 
@@ -1931,10 +1940,11 @@ def save_artifact_target_url(artifact_id: int, request: Request, payload: Artifa
     artifact = session_store.get_project_artifact(artifact_id)
     if not artifact:
         raise HTTPException(status_code=404, detail="Artifact not found.")
+    project = session_store.get_project(int(artifact["project_id"]))
     updated = session_store.update_project_artifact(
         artifact_id,
         target_url=payload.target_url,
-        actor_name=_actor_name(request, payload.actor_name),
+        actor_name=_actor_name(request, payload.actor_name) or _project_audit_actor(project),
     )
     return {"artifact": updated}
 
@@ -1944,12 +1954,13 @@ def review_artifact(artifact_id: int, request: Request, payload: ArtifactReviewR
     artifact = session_store.get_project_artifact(artifact_id)
     if not artifact:
         raise HTTPException(status_code=404, detail="Artifact not found.")
+    project = session_store.get_project(int(artifact["project_id"]))
 
     updated = session_store.update_project_artifact(
         artifact_id,
         review_status=payload.review_status,
         refresh_note=payload.refresh_note,
-        actor_name=_actor_name(request, payload.actor_name),
+        actor_name=_actor_name(request, payload.actor_name) or _project_audit_actor(project),
     )
     return {"artifact": updated}
 
