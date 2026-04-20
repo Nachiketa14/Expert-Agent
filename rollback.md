@@ -194,3 +194,9 @@ Use this file to record stable rollback points after each major change.
 - Title: CPR checkpoint - SME panel layout hardening
 - Notes: Stabilized the SME roster/detail layout so long names, role chips, and contact values wrap cleanly without overlapping the action toolbar or detail panel.
 - Rollback: `git revert HEAD`
+
+## 2026-04-20 11:28
+
+- Title: CPR checkpoint - add chip supplier persona
+- Notes: Added the shared SME persona template for Chip Supplier so product teams can use it from the persona library during project SME setup.
+- Rollback: `git revert HEAD`
