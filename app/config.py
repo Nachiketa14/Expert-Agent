@@ -31,7 +31,10 @@ class RuntimeSettings:
     feedback_form_url: str = "https://wdtablesystems.atlassian.net/servicedesk/customer/portal/85/group/142/create/476"
     feedback_service_desk_id: str = "85"
     feedback_request_type_id: str = "476"
-    openai_api_key: str = ""
+    openai_api_key: str = ""  # kept for backward compatibility and audio transcription
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_region: str = "ap-south-1"
     twilio_auth_token: str = ""
     twilio_account_sid: str = ""
     twilio_account_auth_token: str = ""
@@ -73,7 +76,8 @@ class RuntimeSettings:
             "frontend_mode": "static_bundle" if self.frontend_available else "frontend_dev_server_required",
             "frontend_available": self.frontend_available,
             "server_credentials": {
-                "openai": bool(self.openai_api_key),
+                "aws_bedrock": bool(self.aws_access_key_id and self.aws_secret_access_key),
+                "openai": bool(self.openai_api_key),  # kept for audio transcription
                 "twilio": bool(self.twilio_account_sid and self.twilio_account_auth_token),
                 "teams": bool(self.teams_relay_url),
                 "jira": bool(self.jira_base_url and self.jira_email and self.jira_api_token),
@@ -107,6 +111,9 @@ def load_runtime_settings() -> RuntimeSettings:
         feedback_service_desk_id=os.getenv("FEEDBACK_SERVICE_DESK_ID", "85").strip() or "85",
         feedback_request_type_id=os.getenv("FEEDBACK_REQUEST_TYPE_ID", "476").strip() or "476",
         openai_api_key=os.getenv("OPENAI_API_KEY", ""),
+        aws_access_key_id=os.getenv("AWS_ACCESS_KEY_ID", ""),
+        aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY", ""),
+        aws_region=os.getenv("AWS_REGION", "ap-south-1"),
         twilio_auth_token=twilio_auth_token,
         twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", ""),
         twilio_account_auth_token=os.getenv("TWILIO_ACCOUNT_AUTH_TOKEN", twilio_auth_token),

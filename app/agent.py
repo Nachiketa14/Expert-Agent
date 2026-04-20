@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 import re
 from typing import Any, Iterable
 
-from openai import OpenAI
+import boto3
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,8 +49,17 @@ def _section_from_heading(content: str, heading: str) -> str:
     return "\n".join(collected).strip()
 
 
+def _get_bedrock_client():
+    return boto3.client(
+        "bedrock-runtime",
+        region_name=os.environ.get("AWS_REGION", "ap-south-1"),
+        aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID"),
+        aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY"),
+    )
+
+
 class ExpertAgent:
-    def __init__(self, model: str = "gpt-4.1") -> None:
+    def __init__(self, model: str = "apac.anthropic.claude-3-5-sonnet-20241022-v2:0") -> None:
         self.model = model
         self.skill = _read_text(SKILL_ROOT / "SKILL.md")
         self.decomposition_skill = _read_text(DECOMPOSITION_SKILL_ROOT / "SKILL.md")
@@ -144,7 +155,7 @@ class ExpertAgent:
     def chat(
         self,
         *,
-        api_key: str,
+        api_key: str | None = None,
         initiative_name: str,
         participant_name: str,
         participant_role: str,
@@ -152,31 +163,40 @@ class ExpertAgent:
         supporting_context: str,
         messages: Iterable[dict[str, str]],
     ) -> str:
-        client = OpenAI(api_key=api_key)
-        input_items = [
-            {
-                "role": "system",
-                "content": [{"type": "input_text", "text": self.build_system_prompt(
-                    initiative_name=initiative_name,
-                    participant_name=participant_name,
-                    participant_role=participant_role,
-                    topic=topic,
-                    supporting_context=supporting_context,
-                )}],
-            }
-        ]
+        client = _get_bedrock_client()
+        system_prompt = self.build_system_prompt(
+            initiative_name=initiative_name,
+            participant_name=participant_name,
+            participant_role=participant_role,
+            topic=topic,
+            supporting_context=supporting_context,
+        )
 
+        bedrock_messages = []
         for message in messages:
-            content_type = "output_text" if message["role"] == "assistant" else "input_text"
-            input_items.append(
+            bedrock_messages.append(
                 {
                     "role": message["role"],
-                    "content": [{"type": content_type, "text": message["content"]}],
+                    "content": [{"type": "text", "text": message["content"]}],
                 }
             )
 
-        response = client.responses.create(model=self.model, input=input_items)
-        return response.output_text
+        request_body = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": 8192,
+            "system": system_prompt,
+            "messages": bedrock_messages,
+        }
+
+        response = client.invoke_model(
+            modelId=self.model,
+            contentType="application/json",
+            accept="application/json",
+            body=json.dumps(request_body),
+        )
+
+        response_body = json.loads(response["body"].read())
+        return response_body["content"][0]["text"]
 
     def starter_questions(self, participant_role: str, topic: str) -> list[str]:
         role_section = _section_from_heading(
@@ -268,7 +288,7 @@ class ExpertAgent:
     def synthesize_artifact(
         self,
         *,
-        api_key: str,
+        api_key: str | None = None,
         artifact_type: str,
         workspace: dict[str, object],
     ) -> str:
@@ -347,71 +367,72 @@ class ExpertAgent:
         if artifact_type in {"epics", "epics_stories_ac"}:
             decomposition_skill_block = self.decomposition_skill
 
-        client = OpenAI(api_key=api_key)
-        response = client.responses.create(
-            model=self.model,
-            input=[
-                {
-                    "role": "system",
-                    "content": [
-                        {
-                            "type": "input_text",
-                            "text": "\n".join(
-                                [
-                                    "You are Expert Agent, producing product-delivery artifacts from discovery inputs.",
-                                    artifact_instructions,
-                                    "Write in clean business/product language.",
-                                    "Avoid raw OCR noise, document boilerplate, and transcript filler.",
-                                    "Prefer interpretation, synthesis, and structured clarity.",
-                                    "Do not invent delivery concerns, UI patterns, device types, reporting behavior, audit requirements, game behavior, or operational scenarios that are not supported by the evidence.",
-                                    "If the source materials do not mention retail, kiosk, desktop, mobile, responsive behavior, or screen-size requirements, do not add them.",
-                                    "Treat Risks and Open Questions as evidence-backed sections, not brainstorming sections.",
-                                    "Only include a risk if the sources explicitly identify it or the evidence shows a concrete contradiction, dependency, or gap.",
-                                    "Only include an open question if the sources explicitly leave something unresolved or the PM/SME has not answered a critical question yet.",
-                                    "If no specific risks are supported by the evidence, write: No specific risks identified in current source evidence.",
-                                    "If no specific open questions are supported by the evidence, write: No material open questions identified from current source evidence.",
-                                    "Prefer saying TBD or Not evidenced in current sources over inventing plausible-sounding content.",
-                                    "Follow the exact output contract for the requested artifact.",
-                                    "Do not rename headings.",
-                                    "Do not use horizontal rules.",
-                                    "If a section is missing, include the heading and write TBD or Open question.",
-                                    "",
-                                    "Output contract:",
-                                    output_contract,
-                                    "",
-                                    "Epics / stories / AC generation skill:",
-                                    decomposition_skill_block,
-                                    "",
-                                    "PRD reference template:",
-                                    self.prd_template,
-                                ]
-                            ),
-                        }
-                    ],
-                },
+        client = _get_bedrock_client()
+        system_prompt = "\n".join(
+            [
+                "You are Expert Agent, producing product-delivery artifacts from discovery inputs.",
+                artifact_instructions,
+                "Write in clean business/product language.",
+                "Avoid raw OCR noise, document boilerplate, and transcript filler.",
+                "Prefer interpretation, synthesis, and structured clarity.",
+                "Do not invent delivery concerns, UI patterns, device types, reporting behavior, audit requirements, game behavior, or operational scenarios that are not supported by the evidence.",
+                "If the source materials do not mention retail, kiosk, desktop, mobile, responsive behavior, or screen-size requirements, do not add them.",
+                "Treat Risks and Open Questions as evidence-backed sections, not brainstorming sections.",
+                "Only include a risk if the sources explicitly identify it or the evidence shows a concrete contradiction, dependency, or gap.",
+                "Only include an open question if the sources explicitly leave something unresolved or the PM/SME has not answered a critical question yet.",
+                "If no specific risks are supported by the evidence, write: No specific risks identified in current source evidence.",
+                "If no specific open questions are supported by the evidence, write: No material open questions identified from current source evidence.",
+                "Prefer saying TBD or Not evidenced in current sources over inventing plausible-sounding content.",
+                "Follow the exact output contract for the requested artifact.",
+                "Do not rename headings.",
+                "Do not use horizontal rules.",
+                "If a section is missing, include the heading and write TBD or Open question.",
+                "",
+                "Output contract:",
+                output_contract,
+                "",
+                "Epics / stories / AC generation skill:",
+                decomposition_skill_block,
+                "",
+                "PRD reference template:",
+                self.prd_template,
+            ]
+        )
+
+        user_message = "\n\n".join(
+            [
+                "Project summary",
+                project_summary,
+                "Knowledge entries",
+                "\n".join(knowledge_blocks) or "No structured knowledge entries available.",
+                "Discovery sessions",
+                "\n\n".join(session_blocks) or "No session summaries available.",
+                "Source materials",
+                "\n\n".join(document_blocks) or "No source materials available.",
+            ]
+        )
+
+        request_body = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": 8192,
+            "system": system_prompt,
+            "messages": [
                 {
                     "role": "user",
-                    "content": [
-                        {
-                            "type": "input_text",
-                            "text": "\n\n".join(
-                                [
-                                    "Project summary",
-                                    project_summary,
-                                    "Knowledge entries",
-                                    "\n".join(knowledge_blocks) or "No structured knowledge entries available.",
-                                    "Discovery sessions",
-                                    "\n\n".join(session_blocks) or "No session summaries available.",
-                                    "Source materials",
-                                    "\n\n".join(document_blocks) or "No source materials available.",
-                                ]
-                            ),
-                        }
-                    ],
-                },
+                    "content": [{"type": "text", "text": user_message}],
+                }
             ],
+        }
+
+        response = client.invoke_model(
+            modelId=self.model,
+            contentType="application/json",
+            accept="application/json",
+            body=json.dumps(request_body),
         )
-        output = response.output_text.strip()
+
+        response_body = json.loads(response["body"].read())
+        output = response_body["content"][0]["text"].strip()
         output = re.sub(r"(?m)^\s*---+\s*$", "", output)
         output = re.sub(r"\n{3,}", "\n\n", output).strip()
         return output
@@ -419,7 +440,7 @@ class ExpertAgent:
     def synthesize_jpd_change_description(
         self,
         *,
-        api_key: str,
+        api_key: str | None = None,
         workspace: dict[str, Any],
     ) -> str:
         project = workspace["project"]
@@ -475,61 +496,62 @@ class ExpertAgent:
             ]
         )
 
-        client = OpenAI(api_key=api_key)
-        response = client.responses.create(
-            model=self.model,
-            input=[
-                {
-                    "role": "system",
-                    "content": [
-                        {
-                            "type": "input_text",
-                            "text": "\n".join(
-                                [
-                                    "You are Expert Agent producing the Jira Product Discovery Description field for a change request project.",
-                                    "Synthesize from the project summary, source materials, session context, and knowledge entries.",
-                                    "Use concise business language grounded in casino and gaming operations.",
-                                    "Do not copy raw source text, transcript filler, or report noise.",
-                                    "If evidence is incomplete, write concise assumptions or TBDs instead of guessing.",
-                                    "Use exactly these sections and labels:",
-                                    "## Customer Value",
-                                    "- Customer segment:",
-                                    "- Current pain or workflow:",
-                                    "- Expected improvement:",
-                                    "## Commercial Value",
-                                    "- TAM reference:",
-                                    "- Projected retail price:",
-                                    "- Commercial assumptions:",
-                                    "## Source of Work (The Why)",
-                                    "- Narrative:",
-                                ]
-                            ),
-                        }
-                    ],
-                },
+        client = _get_bedrock_client()
+        system_prompt = "\n".join(
+            [
+                "You are Expert Agent producing the Jira Product Discovery Description field for a change request project.",
+                "Synthesize from the project summary, source materials, session context, and knowledge entries.",
+                "Use concise business language grounded in casino and gaming operations.",
+                "Do not copy raw source text, transcript filler, or report noise.",
+                "If evidence is incomplete, write concise assumptions or TBDs instead of guessing.",
+                "Use exactly these sections and labels:",
+                "## Customer Value",
+                "- Customer segment:",
+                "- Current pain or workflow:",
+                "- Expected improvement:",
+                "## Commercial Value",
+                "- TAM reference:",
+                "- Projected retail price:",
+                "- Commercial assumptions:",
+                "## Source of Work (The Why)",
+                "- Narrative:",
+            ]
+        )
+
+        user_message = "\n\n".join(
+            [
+                "Project summary",
+                project_summary,
+                "Knowledge entries",
+                "\n".join(knowledge_blocks) or "No structured knowledge entries available.",
+                "Discovery sessions",
+                "\n\n".join(session_blocks) or "No session summaries available.",
+                "Source materials",
+                "\n\n".join(document_blocks) or "No source materials available.",
+            ]
+        )
+
+        request_body = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": 8192,
+            "system": system_prompt,
+            "messages": [
                 {
                     "role": "user",
-                    "content": [
-                        {
-                            "type": "input_text",
-                            "text": "\n\n".join(
-                                [
-                                    "Project summary",
-                                    project_summary,
-                                    "Knowledge entries",
-                                    "\n".join(knowledge_blocks) or "No structured knowledge entries available.",
-                                    "Discovery sessions",
-                                    "\n\n".join(session_blocks) or "No session summaries available.",
-                                    "Source materials",
-                                    "\n\n".join(document_blocks) or "No source materials available.",
-                                ]
-                            ),
-                        }
-                    ],
-                },
+                    "content": [{"type": "text", "text": user_message}],
+                }
             ],
+        }
+
+        response = client.invoke_model(
+            modelId=self.model,
+            contentType="application/json",
+            accept="application/json",
+            body=json.dumps(request_body),
         )
-        output = response.output_text.strip()
+
+        response_body = json.loads(response["body"].read())
+        output = response_body["content"][0]["text"].strip()
         output = re.sub(r"(?m)^\s*---+\s*$", "", output)
         output = re.sub(r"\n{3,}", "\n\n", output).strip()
         return output

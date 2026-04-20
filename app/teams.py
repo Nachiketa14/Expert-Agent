@@ -93,8 +93,8 @@ async def handle_teams_webhook(
     if profile_name and not session.get("participant_name"):
         session = session_store.update_channel_session(channel_key, channel_type="teams", participant_name=profile_name, project_id=project_id)
 
-    if not openai_api_key:
-        return JSONResponse({"ok": True, "reply": "Teams interviewing is not configured yet. Set OPENAI_API_KEY on the server first."})
+    # AWS Bedrock uses environment credentials, no API key check needed
+    # Teams interviewing is available when AWS credentials are configured
 
     lower_message = message.lower()
     command, value = parse_teams_command(message)

@@ -110,9 +110,8 @@ async def handle_whatsapp_webhook(
 
     response = MessagingResponse()
 
-    if not openai_api_key:
-        response.message("WhatsApp interviewing is not configured yet. Set OPENAI_API_KEY on the server first.")
-        return Response(content=str(response), media_type="application/xml")
+    # AWS Bedrock uses environment credentials, no API key check needed
+    # WhatsApp interviewing is available when AWS credentials are configured
 
     lower_body = body.lower()
     command, value = parse_whatsapp_command(body)
