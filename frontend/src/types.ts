@@ -113,6 +113,9 @@ export type SMEProfile = {
   expertise: string
   whatsapp_phone: string
   teams_upn?: string
+  /** Teams Graph / bot addressing (when configured server-side) */
+  teams_chat_id?: string
+  teams_user_id?: string
   linkedin_content?: string
   notes?: string
   scope?: string
@@ -158,6 +161,8 @@ export type DiscoverySessionDetail = DiscoverySession & {
   initiative_name?: string
   topic?: string
   supporting_context?: string
+  /** Set when async channel conversation has started (e.g. Teams/WhatsApp) */
+  async_started_at?: string
   messages: SessionMessage[]
 }
 

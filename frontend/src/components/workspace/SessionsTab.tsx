@@ -243,7 +243,6 @@ export default function SessionsTab(props: SessionsTabProps) {
                   const showWebInterviewStart = !isAsync || selectedChannel === 'web'
                   const showWhatsAppInviteAction = isAsync && selectedChannel === 'whatsapp' && props.selectedSessionDetail.status !== 'completed'
                   const showTeamsInviteAction = isAsync && selectedChannel === 'teams' && props.selectedSessionDetail.status !== 'completed'
-                  const showInAppResponseComposer = props.selectedSessionDetail.messages.length > 0 || showWebInterviewStart
                   return (
                     <>
                       <Typography variant="h4">{props.selectedSessionDetail.title}</Typography>

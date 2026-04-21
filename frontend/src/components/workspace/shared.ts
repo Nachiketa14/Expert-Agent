@@ -132,6 +132,7 @@ export type WorkspacePanelProps = {
   onResumeSession: () => void
   onSendWhatsAppInvite: () => void
   onSendTeamsInvite: () => void
+  onExportSessionTranscript: () => void
   onReturnToProjectList: () => void
   onChangeSmeName: (value: string) => void
   onChangeSmePersonaKey: (value: string) => void

@@ -1630,6 +1630,20 @@ export default function App() {
     }
   }
 
+  function handleExportSessionTranscript() {
+    const detail = selectedSessionDetail
+    if (!detail?.messages?.length) return
+    const lines = detail.messages.map((m) => `${m.role}: ${m.content}`)
+    const blob = new Blob([lines.join('\n\n')], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    const safeTitle = detail.title.replace(/[^\w\- ]+/g, '_').trim() || 'session'
+    anchor.download = `${safeTitle}-transcript.txt`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
   function handleCloseProject() {
     workspaceLoadRequestRef.current += 1
     setShowProjectDirectory(true)
@@ -2709,6 +2723,7 @@ export default function App() {
                 onResumeSession={() => void handleSetSessionStatus('in_progress')}
                 onSendWhatsAppInvite={() => void handleSendWhatsAppInvite()}
                 onSendTeamsInvite={() => void handleSendTeamsInvite()}
+                onExportSessionTranscript={handleExportSessionTranscript}
                 onReturnToProjectList={handleCloseProject}
                 onChangeSmeName={setSmeName}
                 onChangeSmePersonaKey={handleChangeSmePersonaKey}
